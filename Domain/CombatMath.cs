@@ -75,6 +75,32 @@ public static class CombatMath
     /// <summary>The stat at which the bonus saturates, for the balance harness to report against.</summary>
     public static int StatBonusCapAt => (int)Math.Ceiling(MaxStatBonus * StatPerPoint);
 
+    /// <summary>
+    /// The most of a blow that armour may absorb, whatever the DEF total says.
+    ///
+    /// Damage was a flat subtraction with a floor of zero, and at the bottom of the ladder that is a cliff, not
+    /// a curve. A rank-H slime swings for 6; a beginner in the starting hat and jerkin already has 5 DEF, and
+    /// one 木の盾 from the shop puts them on 6 — at which point every rank-H slime in the game does exactly
+    /// nothing to them, forever. Poison slimes included, which is worse than it sounds: poison was only
+    /// inflicted on a hit that dealt damage, so total immunity to the damage was total immunity to the poison.
+    ///
+    /// Capping mitigation as a share of the incoming blow fixes it at every rank at once, and leaves the
+    /// intended balance untouched where gear is rank-appropriate: a full same-rank shop set absorbs about 40%
+    /// by design, which is under this cap and therefore unchanged. Only over-armouring — a beginner in
+    /// hand-me-downs, or anyone who saved up for 取寄 gear two ranks above them — gets clamped.
+    /// </summary>
+    public const double MaxMitigation = 0.5;
+
+    /// <summary>
+    /// What actually lands. Never less than one: a blow that connects has to cost something, or the fight is
+    /// not a fight and nothing it might inflict can ever take hold.
+    /// </summary>
+    public static int Mitigated(int power, int def)
+    {
+        var absorbed = Math.Min(def, (int)Math.Floor(power * MaxMitigation));
+        return Math.Max(1, power - absorbed);
+    }
+
     public static AttackRoll Roll() => new(
         (int)Math.Round(Math.Clamp(RandomUtil.Shared.NextGaussian(RollMean, RollStdDev), 0, 100)));
 }

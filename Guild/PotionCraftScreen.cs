@@ -26,7 +26,8 @@ public sealed class PotionCraftScreen : IScreen
 
     /// <summary>The potion just made, while the alchemist asks whether to ready it.</summary>
     private Item? _justMade;
-    private static readonly EquipSlot[] PotionSlots = [EquipSlot.Item1, EquipSlot.Item2];
+    /// <summary>The slots a fresh potion can be readied into — however many the adventurer's belt provides.</summary>
+    private static EquipSlot[] PotionSlots(Player player) => player.ItemSlots.ToArray();
     private int _madeCursor;
 
     /// <summary>
@@ -124,7 +125,7 @@ public sealed class PotionCraftScreen : IScreen
         _justMade = potion;
         // On "leave it in the bag": readying displaces whatever is already in that slot, and the slot is far
         // more likely to hold something the player put there deliberately than to be empty.
-        _madeCursor = EquipOfferPopup.RowCount(PotionSlots) - 1;
+        _madeCursor = EquipOfferPopup.RowCount(PotionSlots(player)) - 1;
     }
 
     /// <summary>
@@ -139,12 +140,12 @@ public sealed class PotionCraftScreen : IScreen
             return;
         }
 
-        _madeCursor = MenuNav.Move(input, _madeCursor, EquipOfferPopup.RowCount(PotionSlots));
+        _madeCursor = MenuNav.Move(input, _madeCursor, EquipOfferPopup.RowCount(PotionSlots(player)));
 
         if (!MenuNav.Confirmed(input))
             return;
 
-        if (EquipOfferPopup.Chosen(PotionSlots, _madeCursor) is { } slot)
+        if (EquipOfferPopup.Chosen(PotionSlots(player), _madeCursor) is { } slot)
         {
             player.Bag.Remove(potion);
             if (player.TryEquip(potion, slot, out var displaced))
@@ -185,7 +186,7 @@ public sealed class PotionCraftScreen : IScreen
         _travel.Draw(ctx, Place.Pharmacy);
 
         if (_justMade is { } made)
-            EquipOfferPopup.Draw(ctx, player, made, PotionSlots, _madeCursor);
+            EquipOfferPopup.Draw(ctx, player, made, PotionSlots(player), _madeCursor);
     }
 
     /// <summary>

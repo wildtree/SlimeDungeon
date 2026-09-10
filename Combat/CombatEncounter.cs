@@ -15,7 +15,15 @@ public sealed class CombatEncounter
     public Element? DungeonElement { get; init; }
     public Rank? DungeonRank { get; init; }
 
-    public bool PlayerPoisoned { get; private set; }
+    /// <summary>
+    /// Poison is the character's, not the battle's — see <see cref="Domain.Player.Poisoned"/>. Kept as a
+    /// property here so the battle reads the same way it always did while the state outlives it.
+    /// </summary>
+    public bool PlayerPoisoned
+    {
+        get => Player.Poisoned;
+        private set => Player.Poisoned = value;
+    }
     public List<string> Log { get; } = new();
     public bool BattleOver { get; private set; }
     public bool PlayerWon { get; private set; }
@@ -370,7 +378,7 @@ public sealed class CombatEncounter
         {
             PlayerFled = true;
             BattleOver = true;
-            PlayerPoisoned = false;
+            // Poison is deliberately not cleared: running away saves your life, not your bloodstream.
             Player.Counters.TimesFled++;
             AddLog($"{Player.Name}は逃げ出した！");
             return new ActionResult(ActionOutcome.Fled, 0, "逃げ出した！");
@@ -479,20 +487,26 @@ public sealed class CombatEncounter
         var power = roll.IsCritical
             ? (int)Math.Round(enemy.Stats.Str * CombatMath.RankStep)
             : enemy.Stats.Str;
-        var dmg = Math.Max(0, power - Player.TotalDef);
+        var dmg = CombatMath.Mitigated(power, Player.TotalDef);
         Player.Stats.Hp = Math.Max(0, Player.Stats.Hp - dmg);
 
         var crit = roll.IsCritical ? "痛恨の一撃！ " : "";
         var msg = $"{crit}{enemy.DisplayLabel}の攻撃！ {dmg}のダメージ";
 
-        if (enemy.IsPoison && dmg >= 1 && !PlayerPoisoned)
+        // A poison slime's bite poisons, and that is the whole of it.
+        //
+        // The old roll was `gaussian(0.5, 0.25) * rank / 10 > 0.5`, which is not a chance so much as an
+        // accident of arithmetic: at rank H it needs a sample above 5.0 from a distribution centred on 0.5
+        // with a standard deviation of 0.25 — roughly eighteen sigma, which is never. It only becomes a real
+        // probability around rank C and reaches 50% at SS. So the species whose entire identity is poison
+        // could not inflict any at the ranks where a player first meets one.
+        //
+        // Flat, and high, because a poison slime is rare enough to be an event when it turns up and poison is
+        // now something that has to be cured rather than waited out.
+        if (enemy.IsPoison && !PlayerPoisoned && RandomUtil.Shared.NextDouble() < PoisonDamage.BiteChance)
         {
-            var r = RandomUtil.Shared.NextGaussian(0.5, 0.25);
-            if (r * (int)enemy.Rank / 10.0 > 0.5)
-            {
-                PlayerPoisoned = true;
-                msg += "。毒を浴びた！";
-            }
+            PlayerPoisoned = true;
+            msg += "。毒を浴びた！";
         }
 
         AddLog(msg);
@@ -500,12 +514,26 @@ public sealed class CombatEncounter
         return new ActionResult(ActionOutcome.Hit, dmg, msg);
     }
 
-    public void ApplyPlayerTurnEndPoisonTick()
+    /// <summary>
+    /// The poison's bite for one round, taken the instant the player's command is locked in and before any of
+    /// that round's actions play out.
+    ///
+    /// It used to be a tenth of *current* HP, applied after the player had acted. Both of those were wrong.
+    /// Scaling off current HP meant the poison faded exactly as it became dangerous — the lower you got, the
+    /// less it took — so it could never actually kill anyone, and a status that cannot kill is a status nobody
+    /// spends a slot on curing. Five percent of the maximum is a flat, predictable drain that does not care
+    /// how the fight is going, which is what turns "I am poisoned" into a clock.
+    ///
+    /// The minimum of one point matters at the bottom of the ladder: a rank-H adventurer has around twenty max
+    /// HP, and five percent of that floors to one anyway — but a level-one character with an unlucky roll would
+    /// otherwise take nothing at all.
+    /// </summary>
+    public void ApplyPoisonTick()
     {
         if (!PlayerPoisoned || BattleOver)
             return;
 
-        var dmg = (int)Math.Ceiling(Player.Stats.Hp * 0.1);
+        var dmg = PoisonDamage.PerRound(Player.Stats.MaxHp);
         Player.Stats.Hp = Math.Max(0, Player.Stats.Hp - dmg);
         AddLog($"毒のダメージ！ {dmg}");
         CheckDefeat();
@@ -523,7 +551,7 @@ public sealed class CombatEncounter
             return;
 
         BattleOver = true;
-        PlayerPoisoned = false;
+        // Nor by winning. Poison outlives the fight now — that is what makes 毒消し草 worth carrying.
 
         foreach (var e in Enemies.Where(e => e.Stats.IsDead))
         {
@@ -583,7 +611,7 @@ public sealed class CombatEncounter
         if (Player.Stats.IsDead)
         {
             BattleOver = true;
-            PlayerPoisoned = false;
+            // (Nothing to clear on death; the character is archived as they fell.)
             AddLog($"{Player.Name}は倒れてしまった…");
         }
     }

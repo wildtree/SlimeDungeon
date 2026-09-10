@@ -14,11 +14,25 @@ public static class StatusPanel
         var r = ctx.Renderer;
         var fonts = ctx.Fonts;
 
-        r.FillRect(x, y, Width, h, Colors.PanelBg);
-        r.DrawRect(x, y, Width, h, Colors.Border);
-
         if (player is null)
+        {
+            r.FillRect(x, y, Width, h, Colors.PanelBg);
+            r.DrawRect(x, y, Width, h, Colors.Border);
             return;
+        }
+
+        // Poison is a state the player carries between screens, so the panel that is always on screen is where
+        // it belongs. The whole frame changes rather than a small icon appearing in a corner: a badge is
+        // something you have to go and look at, and the point of this is being told without looking.
+        var poisoned = player.Poisoned;
+        r.FillRect(x, y, Width, h, poisoned ? Colors.Rgb(26, 40, 24) : Colors.PanelBg);
+        r.DrawRect(x, y, Width, h, poisoned ? Colors.Rgb(120, 210, 110) : Colors.Border);
+        if (poisoned)
+        {
+            // A second inset line, so the edge reads as a deliberate state rather than as a border somebody
+            // might not notice had changed colour.
+            r.DrawRect(x + 2, y + 2, Width - 4, h - 4, Colors.Rgb(64, 130, 56));
+        }
 
         var pad = 8f;
         var cx = x + pad;
@@ -46,24 +60,48 @@ public static class StatusPanel
         r.FillRect(cx + 30, cy + 7, Width - pad * 2 - 30, 1, Colors.Rgb(70, 66, 60));
         cy += 16;
 
-        foreach (var slot in new[]
-                 {
-                     EquipSlot.RightHand, EquipSlot.LeftHand, EquipSlot.Arm, EquipSlot.Body,
-                     EquipSlot.Head, EquipSlot.Feet, EquipSlot.Item1, EquipSlot.Item2,
-                 })
+        // Body gear one row each — these carry the long names and need the full width. The item slots go two
+        // to a row: a full bandolier is eight of them, and eight more single rows would push the bag clean off
+        // the bottom of the panel, while what sits in them ("薬草", "爆竹(F)") is short enough for half a row.
+        var bodySlots = new[]
         {
-            var name = player.Equipment.TryGetValue(slot, out var item) ? item.Name : "-";
-            // The item slots are what the player can actually reach in a fight, so they are picked out rather
-            // than reading as two more lines of gear.
-            var filled = player.Equipment.ContainsKey(slot);
-            var color = IsItemSlot(slot)
-                ? filled ? Colors.Highlight : Colors.Border
-                : filled ? Colors.White : Colors.Border;
+            EquipSlot.RightHand, EquipSlot.LeftHand, EquipSlot.Arm, EquipSlot.Body,
+            EquipSlot.Head, EquipSlot.Feet,
+        };
+        var itemSlots = player.ItemSlots.ToArray();
 
-            // The slot name sits in a fixed column so the item names line up down the panel.
-            fonts.DrawText(r.Handle, SlotLabel(slot), cx, cy, 10, Colors.Rgb(150, 145, 136));
-            fonts.DrawText(r.Handle, name, cx + 52, cy, 10, color);
-            cy += 13;
+        // The panel is a fixed height and the belt decides how much wants to go in it, so the row step is
+        // derived rather than fixed: a starting belt gets the same roomy 13px it always had, and a bandolier
+        // compresses to whatever still clears the control hints instead of overflowing them.
+        var rowCount = bodySlots.Length + (itemSlots.Length + 1) / 2;
+        var available = y + h - 18f - cy - 14f;
+        var step = Math.Clamp(available / Math.Max(1, rowCount), 9f, 13f);
+        var slotFont = step >= 12f ? 10f : 9f;
+
+        foreach (var slot in bodySlots)
+        {
+            var name = player.Equipment.TryGetValue(slot, out var worn) ? worn.Name : "-";
+            fonts.DrawText(r.Handle, SlotLabel(slot), cx, cy, slotFont, Colors.Rgb(150, 145, 136));
+            fonts.DrawText(r.Handle, name, cx + 52, cy, slotFont,
+                player.Equipment.ContainsKey(slot) ? Colors.White : Colors.Border);
+            cy += step;
+        }
+
+        // Picked out in the highlight colour rather than reading as more gear: these are the only things the
+        // player can actually reach mid-fight.
+        var half = (Width - pad * 2) / 2f;
+        for (var i = 0; i < itemSlots.Length; i++)
+        {
+            var slot = itemSlots[i];
+            var name = player.Equipment.TryGetValue(slot, out var readied) ? readied.Name : "-";
+            var colX = cx + (i % 2) * half;
+
+            fonts.DrawText(r.Handle, $"{i + 1}", colX, cy, slotFont, Colors.Rgb(150, 145, 136));
+            fonts.DrawText(r.Handle, name, colX + 14, cy, slotFont,
+                player.Equipment.ContainsKey(slot) ? Colors.Highlight : Colors.Border);
+
+            if (i % 2 == 1 || i == itemSlots.Length - 1)
+                cy += step;
         }
 
         // The bag is worn like everything else, so it reads as the last equipment row rather than a separate
@@ -167,6 +205,17 @@ public static class StatusPanel
         var barW = w - 16;
         var by = y + headerH + 68;
         DrawCardBar(ctx, barX, by, barW, "HP", player.Stats.Hp, player.Stats.MaxHp, Colors.HpBar, ink);
+
+        // Named as well as coloured. The frame going green says "something is different"; only the word says
+        // what, and a state the player cannot name is one they cannot act on. It sits against HP because that
+        // is the bar poison is emptying.
+        if (player.Poisoned)
+        {
+            const float chipW = 20f;
+            var chipX = barX + 22f;
+            r.FillRect(chipX, y + headerH + 66f, chipW, 12f, Colors.Rgb(56, 120, 48));
+            fonts.DrawText(r.Handle, "毒", chipX + 4f, y + headerH + 67f, 9, Colors.Rgb(228, 246, 220));
+        }
         by += 22;
         DrawCardBar(ctx, barX, by, barW, "MP", player.Stats.Mp, player.Stats.MaxMp, Colors.MpBar, ink);
         by += 22;
@@ -287,10 +336,16 @@ public static class StatusPanel
         EquipSlot.Feet => "足",
         EquipSlot.Item1 => "アイテム1",
         EquipSlot.Item2 => "アイテム2",
+        EquipSlot.Item3 => "アイテム3",
+        EquipSlot.Item4 => "アイテム4",
+        EquipSlot.Item5 => "アイテム5",
+        EquipSlot.Item6 => "アイテム6",
+        EquipSlot.Item7 => "アイテム7",
+        EquipSlot.Item8 => "アイテム8",
         _ => slot.ToString(),
     };
 
-    private static bool IsItemSlot(EquipSlot slot) => slot is EquipSlot.Item1 or EquipSlot.Item2;
+    private static bool IsItemSlot(EquipSlot slot) => Player.AllItemSlots.Contains(slot);
 
     private static void DrawBar(GameContext ctx, float x, float y, string label, int current, int max, SDL3.SDL.Color color)
     {

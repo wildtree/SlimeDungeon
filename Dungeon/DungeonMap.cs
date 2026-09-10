@@ -93,6 +93,15 @@ public sealed class DungeonMap
     public List<Chest> Chests { get; init; } = new();
     public List<RoamingSlime> Slimes { get; init; } = new();
 
+    /// <summary>
+    /// Squares of poisoned ground. Held as a list of positions rather than as a <see cref="TileType"/> because
+    /// these are ordinary floor as far as walls, connectivity and line of sight are concerned — a new tile type
+    /// would have to be taught to every one of those, and be got wrong in one of them.
+    /// </summary>
+    public List<(int X, int Y)> PoisonTiles { get; init; } = new();
+
+    public bool IsPoisonTile(int x, int y) => PoisonTiles.Contains((x, y));
+
     public bool IsWall(int x, int y) => x < 0 || y < 0 || x >= Size || y >= Size || Tiles[x, y] == TileType.Wall;
 
     public Chest? ChestAt(int x, int y) => Chests.FirstOrDefault(c => c.X == x && c.Y == y);

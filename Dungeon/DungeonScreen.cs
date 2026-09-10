@@ -69,6 +69,11 @@ public sealed class DungeonScreen : IScreen
                 _session.Message = null;
         }
 
+        // Above every modal return below it, so the flash finishes fading even if the poison that caused it
+        // also opened the chest dialog or the game-over screen on the same step.
+        if (_session.FlashTimer > 0)
+            _session.FlashTimer = Math.Max(0, _session.FlashTimer - dt);
+
         // Both chest dialogs are modal: nothing moves, and no slime takes a step, until they are answered.
         if (_chestSwap is not null)
         {
@@ -150,7 +155,7 @@ public sealed class DungeonScreen : IScreen
 
         if (_pendingContinue is { } pending)
         {
-            ContinueMove(pending.Dx, pending.Dy);
+            ContinueMove(ctx, pending.Dx, pending.Dy);
             return;
         }
 
@@ -372,7 +377,7 @@ public sealed class DungeonScreen : IScreen
     }
 
     /// <summary>Finishes a move already committed to in <see cref="BeginMove"/> — always reaches the next full tile.</summary>
-    private void ContinueMove(int dx, int dy)
+    private void ContinueMove(GameContext ctx, int dx, int dy)
     {
         _session.HalfX += dx;
         _session.HalfY += dy;
@@ -380,9 +385,72 @@ public sealed class DungeonScreen : IScreen
         _session.MoveCooldown = DungeonSession.SecondsPerHalfStep;
         _pendingContinue = null;
         _session.Fov.Recompute(_session.Map, _session.TileX, _session.TileY);
+
+        // The ongoing poison first, charged against the state the step began in — so a tile that infects you
+        // this instant does not also bill you a tick for a poison you did not have when you set off.
+        ApplyPoisonStep(ctx);
+        ApplyPoisonTile(ctx);
     }
 
-    /// <summary>Spells usable outside of battle — currently just Heal (attack spells need a target, Cure has nothing to cure without an active battle's poison).</summary>
+    /// <summary>
+    /// Poisoned ground, paid for on arrival.
+    ///
+    /// The toll is unconditional and the infection is not: a tenth of maximum health every time, and poison
+    /// three times in ten. That split is what makes the tile a decision rather than a gamble — the cost of
+    /// crossing is known in advance and can be budgeted for, while what it might leave behind cannot.
+    /// </summary>
+    private void ApplyPoisonTile(GameContext ctx)
+    {
+        var player = ctx.Player!;
+        if (player.Stats.IsDead || !_session.Map.IsPoisonTile(_session.TileX, _session.TileY))
+            return;
+
+        var dmg = PoisonFloor.StepDamage(player.Stats.MaxHp);
+        player.Stats.Hp = Math.Max(0, player.Stats.Hp - dmg);
+
+        var infected = !player.Poisoned && RandomUtil.Shared.NextDouble() < PoisonFloor.InfectChance;
+        if (infected)
+            player.Poisoned = true;
+
+        // Much heavier than the walking tick, because it is: a tenth of everything, in one step. Heavier still
+        // when it leaves poison behind, which is the moment the player most needs to look up.
+        _session.Flash(infected ? (byte)170 : (byte)120, infected ? 0.5f : 0.35f);
+
+        _session.ShowMessage(infected
+            ? $"毒の沼を踏んだ！ {dmg}のダメージ。毒を受けた！"
+            : $"毒の沼を踏んだ！ {dmg}のダメージ");
+
+        if (player.Stats.IsDead)
+            ctx.Screens.ChangeTo(new Guild.GameOverScreen());
+    }
+
+    /// <summary>
+    /// Poison, walked off one step at a time. A percent of maximum HP per tile is cheap enough to cross a
+    /// floor on and far too expensive to explore one on, which is the intended shape: poisoned, the player is
+    /// choosing between the stairs and the chests rather than simply being sent home.
+    ///
+    /// It can kill. Walking yourself to death poisoned is dying in a dungeon like any other, so it goes
+    /// through the same archive-and-return as falling to a slime.
+    /// </summary>
+    private void ApplyPoisonStep(GameContext ctx)
+    {
+        var player = ctx.Player!;
+        if (!player.Poisoned || player.Stats.IsDead)
+            return;
+
+        var dmg = PoisonDamage.PerStep(player.Stats.MaxHp);
+        player.Stats.Hp = Math.Max(0, player.Stats.Hp - dmg);
+        _session.ShowMessage($"毒のダメージ！ {dmg}");
+
+        // A light pulse, once a step. It has to be noticeable without becoming punishing to look at — a
+        // poisoned adventurer may take fifty of these on the walk home.
+        _session.Flash(70, 0.22f);
+
+        if (player.Stats.IsDead)
+            ctx.Screens.ChangeTo(new Guild.GameOverScreen());
+    }
+
+    /// <summary>The field menu's actions.</summary>
     private void UpdateMenu(GameContext ctx)
     {
         var input = ctx.Input;
@@ -603,6 +671,33 @@ public sealed class DungeonScreen : IScreen
             OverflowPopup.Draw(ctx, swapping.Items[0], _chestSwapCursor, OverflowPopup.Source.Chest);
         else if (_chestHaul is { } haul)
             ChestPopup.Draw(ctx, haul.Gold, haul.Items);
+
+        DrawPoisonFlash(r);
+    }
+
+    /// <summary>
+    /// The poison wash, over everything including the status panel and any dialog.
+    ///
+    /// Over the top rather than under, because it is meant to be something happening to the player rather than
+    /// something happening in the room — and because a chest dialog or the field menu can be open on the step
+    /// that poison lands, and a flash hidden behind a panel is no flash at all.
+    ///
+    /// It fades on a square curve rather than linearly: a straight ramp reads as a slab of colour sliding off,
+    /// where this hits hard and gets out of the way, which is what a flash is supposed to feel like.
+    /// </summary>
+    private void DrawPoisonFlash(Renderer r)
+    {
+        if (_session.FlashTimer <= 0)
+            return;
+
+        var progress = _session.FlashTimer / Math.Max(0.0001f, _session.FlashDuration);
+        var alpha = (byte)(_session.FlashPeak * progress * progress);
+        if (alpha == 0)
+            return;
+
+        // Sickly green rather than the red a wound would use: this is the same colour the poisoned ground and
+        // the status panel's poison state are drawn in, so the three read as one thing.
+        r.FillRect(0, 0, 640, 400, Colors.Rgb(90, 200, 80, alpha));
     }
 
     private void DrawBorder(Renderer r)
@@ -635,7 +730,20 @@ public sealed class DungeonScreen : IScreen
 
                 var isStairs = (x, y) == map.StairsPos;
                 var tex = map.Tiles[x, y] == TileType.Wall ? wallTex : isStairs ? stairsTex : floorTex;
-                r.DrawTexture(tex, px, py, TileSize, TileSize);
+
+                // Poisoned ground is the floor tile stained rather than a sprite of its own: it has to read as
+                // the same floor at a glance — because it is, mechanically, floor you can walk on — while being
+                // impossible to mistake for clean ground. The green wash and the darker pooled centre do that
+                // without a new texture, and stay in step automatically with each dungeon's own floor tint.
+                if (map.IsPoisonTile(x, y))
+                {
+                    r.DrawTextureTinted(tex, px, py, TileSize, TileSize, Colors.Rgb(120, 210, 110));
+                    r.FillRect(px + 3, py + 3, TileSize - 6, TileSize - 6, Colors.Rgb(60, 130, 50, 130));
+                }
+                else
+                {
+                    r.DrawTexture(tex, px, py, TileSize, TileSize);
+                }
 
                 var chest = map.ChestAt(x, y);
                 if (chest is not null)

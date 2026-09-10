@@ -146,6 +146,21 @@ public static class EquipmentNames
     public static string Helmet(Rank rank) => Helmets[rank];
     public static string Gauntlet(Rank rank) => Gauntlets[rank];
     public static string Shoes(Rank rank) => ShoesNames[rank];
+
+    /// <summary>
+    /// Belts, which hold the consumables an adventurer can reach mid-fight. Named for what they are made of
+    /// and how much is hanging off them — a rank-H adventurer wears a cord with two pouches on it, an SS one
+    /// wears a bandolier.
+    /// </summary>
+    private static readonly Dictionary<Rank, string> Belts = new()
+    {
+        [Rank.H] = "腰ひも", [Rank.G] = "革ベルト", [Rank.F] = "道具帯", [Rank.E] = "職人のベルト",
+        [Rank.D] = "多嚢ベルト", [Rank.C] = "冒険者のベルト", [Rank.B] = "戦士のベルト",
+        [Rank.A] = "竜革のベルト", [Rank.S] = "英雄のバンドリア", [Rank.SS] = "神話のバンドリア",
+    };
+
+    public static string Belt(Rank rank) => Belts[rank];
+
     public static string Bag(Rank rank) => Bags[rank];
     public static string Herb(Rank rank) => Herbs[rank];
     public static string Antidote(Rank rank) => Antidotes[rank];

@@ -41,7 +41,10 @@ public static class LootTables
             < 0.82 => ItemFactory.CreateGauntlet(itemRank),
             < 0.85 => ItemFactory.CreateShoes(itemRank),
             < 0.87 => ItemFactory.CreateBag(itemRank),
-            < 0.96 => ItemFactory.CreateScroll(itemRank, SpellDefinitions.RandomSpell()),
+            // Belts are as rare as bags and for the same reason: both are permanent upgrades to how much the
+            // adventurer can carry, which is the one kind of loot that never becomes obsolete.
+            < 0.89 => ItemFactory.CreateBelt(itemRank),
+            < 0.97 => ItemFactory.CreateScroll(itemRank, SpellDefinitions.RandomSpell()),
             _ => ItemFactory.CreateFullMapReveal(),
         };
     }

@@ -37,16 +37,21 @@ public sealed class InventoryOverlay
     private static readonly EquipSlot[] Hands = { EquipSlot.RightHand, EquipSlot.LeftHand };
 
     /// <summary>
-    /// Every slot, laid out in two columns of four: gear down the left, the rest plus the two item slots down
-    /// the right. The cursor runs column-major, so it reads in the same order the eye does.
+    /// Every slot, laid out in two columns: gear down the left, the rest plus the item slots down the right.
+    /// The cursor runs column-major, so it reads in the same order the eye does.
+    ///
+    /// The item slots are no longer a fixed pair — the belt decides how many there are — so the grid is built
+    /// per player rather than declared once. Six body slots plus two to eight item slots gives between eight
+    /// and fourteen entries, laid out in however many rows of two that takes.
     /// </summary>
-    private static readonly EquipSlot[] Slots =
-    {
+    private static EquipSlot[] SlotsOf(Player player) =>
+    [
         EquipSlot.RightHand, EquipSlot.LeftHand, EquipSlot.Arm, EquipSlot.Body,
-        EquipSlot.Head, EquipSlot.Feet, EquipSlot.Item1, EquipSlot.Item2,
-    };
+        EquipSlot.Head, EquipSlot.Feet,
+        .. player.ItemSlots,
+    ];
 
-    private const int SlotRows = 4;
+    private static int SlotRowsFor(Player player) => (SlotsOf(player).Length + 1) / 2;
 
     /// <summary>
     /// Wipes everything the last visit left behind, so the screen opens the same way every time.
@@ -95,15 +100,15 @@ public sealed class InventoryOverlay
             return;
         }
 
-        var count = Slots.Length + player.Bag.Count;
+        var count = SlotsOf(player).Length + player.Bag.Count;
         _cursor = MenuNav.Move(input, _cursor, count);
 
         if (!MenuNav.Confirmed(input))
             return;
 
-        if (_cursor < Slots.Length)
+        if (_cursor < SlotsOf(player).Length)
         {
-            var slot = Slots[_cursor];
+            var slot = SlotsOf(player)[_cursor];
             if (!player.Equipment.TryGetValue(slot, out var equipped))
                 return;
 
@@ -126,7 +131,7 @@ public sealed class InventoryOverlay
             return;
         }
 
-        Select(player, player.Bag[_cursor - Slots.Length], null);
+        Select(player, player.Bag[_cursor - SlotsOf(player).Length], null);
     }
 
     private void Select(Player player, Item item, EquipSlot? fromSlot)
@@ -138,7 +143,7 @@ public sealed class InventoryOverlay
         _phase = Phase.ItemActionMenu;
     }
 
-    private static bool IsItemSlot(EquipSlot slot) => slot is EquipSlot.Item1 or EquipSlot.Item2;
+    private static bool IsItemSlot(EquipSlot slot) => Player.AllItemSlots.Contains(slot);
 
     /// <summary>
     /// Only ever putting on, taking off, or throwing away. Drinking and appraising live on the item screen —
@@ -199,7 +204,7 @@ public sealed class InventoryOverlay
             _selectedItemSlot = null;
         }
 
-        var count = Slots.Length + player.Bag.Count;
+        var count = SlotsOf(player).Length + player.Bag.Count;
         if (_cursor >= count)
             _cursor = Math.Max(0, count - 1);
     }
@@ -214,11 +219,12 @@ public sealed class InventoryOverlay
         {
             // Same rule as the hands: take a free slot without asking, but when both are occupied the player
             // decides which readied item gets displaced back into the bag.
-            var freeSlot = Player.ItemSlots.FirstOrDefault(s => !player.Equipment.ContainsKey(s), EquipSlot.Item1);
-            if (Player.ItemSlots.Any(s => !player.Equipment.ContainsKey(s)))
+            var slots = player.ItemSlots.ToArray();
+            var freeSlot = slots.FirstOrDefault(s => !player.Equipment.ContainsKey(s), EquipSlot.Item1);
+            if (slots.Any(s => !player.Equipment.ContainsKey(s)))
                 TryEquip(player, item, freeSlot);
             else
-                BeginSlotSelect(item, Player.ItemSlots);
+                BeginSlotSelect(item, slots);
             return;
         }
 
@@ -266,6 +272,39 @@ public sealed class InventoryOverlay
                     player.Bag.Add(oldBag);
                 player.EquippedBag = item;
                 _message = $"{item.Name}を装備した";
+                break;
+            }
+            case ItemCategory.Belt:
+            {
+                // The same shape as the bag, and the same trap: a smaller belt has fewer pouches, so anything
+                // readied beyond its capacity has to come off before the swap rather than be silently orphaned
+                // in a slot that no longer exists. They go back into the bag, which needs room for them.
+                var surplus = player.ItemSlots
+                    .Skip(item.BeltSlots)
+                    .Where(player.Equipment.ContainsKey)
+                    .Select(s => player.Equipment[s])
+                    .ToList();
+
+                // One slot is freed by the new belt leaving the bag, and one is taken by the old belt going in.
+                var roomNeeded = surplus.Count + (player.EquippedBelt is null ? 0 : 1) - 1;
+                if (player.Bag.Count + roomNeeded > player.BagCapacity)
+                {
+                    _message = $"鞄に空きがないと{item.Name}に替えられない";
+                    break;
+                }
+
+                foreach (var slot in player.ItemSlots.Skip(item.BeltSlots).ToList())
+                    player.Equipment.Remove(slot);
+
+                player.Bag.Remove(item);
+                if (player.EquippedBelt is { } oldBelt)
+                    player.Bag.Add(oldBelt);
+                player.EquippedBelt = item;
+                player.Bag.AddRange(surplus);
+
+                _message = surplus.Count > 0
+                    ? $"{item.Name}を装備した（{surplus.Count}個を鞄に戻した）"
+                    : $"{item.Name}を装備した";
                 break;
             }
         }
@@ -345,7 +384,7 @@ public sealed class InventoryOverlay
         _selectedItemSlot = null;
         _phase = Phase.List;
 
-        var count = Slots.Length + player.Bag.Count;
+        var count = SlotsOf(player).Length + player.Bag.Count;
         if (_cursor >= count)
             _cursor = Math.Max(0, count - 1);
     }
@@ -442,7 +481,7 @@ public sealed class InventoryOverlay
             if (_selectedItemSlot is not null)
                 return new();
             var free = player.BagCapacity - player.Bag.Count;
-            var displaces = Player.ItemSlots.All(player.Equipment.ContainsKey);
+            var displaces = player.ItemSlots.All(player.Equipment.ContainsKey);
             return new() { ("鞄の空き", free, free + (displaces ? 0 : 1)) };
         }
 
@@ -488,7 +527,7 @@ public sealed class InventoryOverlay
     private static EquipSlot TargetSlotFor(Player player, Item item)
     {
         if (item.IsPocketable)
-            return Player.ItemSlots.FirstOrDefault(s => !player.Equipment.ContainsKey(s), EquipSlot.Item1);
+            return player.ItemSlots.FirstOrDefault(s => !player.Equipment.ContainsKey(s), EquipSlot.Item1);
 
         return item.Category switch
         {
@@ -518,26 +557,32 @@ public sealed class InventoryOverlay
         var yy = 60f;
         fonts.DrawText(r.Handle, "装備中:", 76, yy, 12, Colors.Highlight);
         yy += 18;
-        var slotLabels = Slots.Select(slot =>
+        var slots = SlotsOf(player);
+        var slotRows = SlotRowsFor(player);
+        var slotLabels = slots.Select(slot =>
         {
             var has = player.Equipment.TryGetValue(slot, out var eq);
             return $"{SlotLabel(slot)}: {(has ? eq!.Name : "-")}";
         }).ToArray();
-        // Eight slots stacked in one column would push the bag off the bottom of the panel, so they run in two
-        // columns of four — column-major, matching the order the cursor moves in.
+        // Stacked in one column they would push the bag off the bottom of the panel, so they run in two
+        // columns — column-major, matching the order the cursor moves in. The row count follows the belt: a
+        // full bandolier is fourteen slots and needs seven rows where a starting belt needs four.
         var slotMaxWidth = Math.Min(230f, MenuNav.MaxLabelWidth(ctx, slotLabels, 11));
         const float slotColumnX = 240f;
         for (var i = 0; i < slotLabels.Length; i++)
         {
-            var col = i / SlotRows;
-            var row = i % SlotRows;
+            var col = i / slotRows;
+            var row = i % slotRows;
             MenuNav.DrawRow(ctx, 76 + col * slotColumnX, yy + row * 15, slotMaxWidth, 15, slotLabels[i], 11, i == _cursor);
         }
-        yy += SlotRows * 15;
+        yy += slotRows * 15;
 
         yy += 8;
-        // Naming the worn bag here is what makes swapping to a found one a comparison rather than a guess —
-        // it is the only place the current bag is written down.
+        // Naming the worn bag and belt here is what makes swapping to a found one a comparison rather than a
+        // guess — this is the only place either is written down.
+        var wornBelt = player.EquippedBelt?.Name ?? "なし";
+        fonts.DrawText(r.Handle, $"ベルト: {wornBelt} (アイテム枠 {player.ItemSlotCount})", 76, yy, 12, Colors.Highlight);
+        yy += 16;
         var wornBag = player.EquippedBag?.Name ?? "なし";
         fonts.DrawText(r.Handle, $"鞄: {wornBag} ({player.Bag.Count}/{player.BagCapacity})", 76, yy, 12, Colors.Highlight);
         yy += 18;
@@ -545,10 +590,9 @@ public sealed class InventoryOverlay
         var bagMaxWidth = MenuNav.MaxLabelWidth(ctx, bagLabels, 11);
         for (var i = 0; i < bagLabels.Length; i++)
         {
-            MenuNav.DrawRow(ctx, 76, yy, bagMaxWidth, 15, bagLabels[i], 11, Slots.Length + i == _cursor);
+            MenuNav.DrawRow(ctx, 76, yy, bagMaxWidth, 15, bagLabels[i], 11, slots.Length + i == _cursor);
             yy += 15;
         }
-
         if (_phase == Phase.SlotSelect && _pendingSlotItem is { } slotItem)
         {
             DrawSlotSelect(ctx, player, slotItem);

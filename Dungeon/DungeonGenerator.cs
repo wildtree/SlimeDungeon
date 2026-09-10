@@ -72,6 +72,7 @@ public static class DungeonGenerator
         };
 
         PlaceChests(map, floorTiles, rnd);
+        PlacePoisonTiles(map, floorTiles, rnd);
         PlaceSlimes(map, floorTiles, rnd);
 
         return map;
@@ -197,6 +198,31 @@ public static class DungeonGenerator
     /// that someone who has finished the slime set and gone looking will find one within an evening's delving.
     /// </summary>
     public const double DragonChance = 0.08;
+
+    /// <summary>
+    /// Scatters the poisoned ground. Never on the stairs — that is where the player is standing when the floor
+    /// loads, and being poisoned before taking a step is not a hazard, it is an ambush — and never under a
+    /// chest, since reaching a chest already commits the player to the tile it stands on.
+    ///
+    /// Slimes are allowed to wander onto it. They are not hurt by it (nothing says they should be), but a slime
+    /// standing on poisoned ground makes the tile something the player has to choose to step onto, which is a
+    /// better fight than one on clean floor.
+    /// </summary>
+    private static void PlacePoisonTiles(DungeonMap map, List<(int X, int Y)> floorTiles, Random rnd)
+    {
+        var max = PoisonFloor.MaxTiles(map.DungeonRank);
+        if (max <= 0)
+            return;
+
+        // "Up to" rather than "exactly": the roll includes zero, so even an SS floor is occasionally clean.
+        var count = rnd.Next(0, max + 1);
+        if (count == 0)
+            return;
+
+        var taken = new HashSet<(int, int)>(map.Chests.Select(c => (c.X, c.Y))) { map.StairsPos };
+        foreach (var tile in floorTiles.Where(t => !taken.Contains(t)).OrderBy(_ => rnd.Next()).Take(count))
+            map.PoisonTiles.Add(tile);
+    }
 
     private static void PlaceSlimes(DungeonMap map, List<(int X, int Y)> floorTiles, Random rnd)
     {

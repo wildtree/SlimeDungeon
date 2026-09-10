@@ -20,6 +20,7 @@ public static class ItemInfo
         ItemCategory.Gauntlet => "籠手",
         ItemCategory.Shoes => "靴",
         ItemCategory.Bag => "鞄",
+        ItemCategory.Belt => "ベルト",
         ItemCategory.Herb => "薬草",
         ItemCategory.Antidote => "毒消し",
         ItemCategory.Potion => item.PotionKind == PotionKind.Hp ? "ポーション（HP）" : "ポーション（MP）",
@@ -63,6 +64,10 @@ public static class ItemInfo
                 lines.Add($"装備すると AGL +{item.StatBonus}");
                 lines.Add("先に動けるかどうかに効く");
                 break;
+            case ItemCategory.Belt:
+                lines.Add($"アイテムを {item.BeltSlots} 個まで装備できる");
+                lines.Add("装備したものだけ戦闘中に使える");
+                break;
             case ItemCategory.Bag:
                 lines.Add($"荷物を {item.BagCapacity} 個まで持てる");
                 break;
@@ -80,7 +85,7 @@ public static class ItemInfo
             }
             case ItemCategory.Antidote:
                 lines.Add("毒を治す");
-                lines.Add("戦闘中しか使えない");
+                lines.Add("いつでも使える");
                 // The second use is the less obvious one and the reason to keep more than a couple on hand.
                 lines.Add("薬局でMPポーションに加工できる");
                 break;
@@ -116,10 +121,14 @@ public static class ItemInfo
     }
 
     /// <summary>
-    /// Whether "つかう" belongs on this item's menu outside a fight. An antidote, a firecracker and caltrops
-    /// all need a slime in front of them, so offering the option would only produce a refusal.
+    /// What "つかう" does something with outside a fight.
+    ///
+    /// 毒消し草 belongs here now that poison outlives the battle it was caught in. It used to be excluded on
+    /// the grounds that there was never anything to cure in the field, which was true when the affliction
+    /// expired with the last slime — and is exactly backwards now that a poisoned adventurer walks home losing
+    /// a percent of their health a step.
     /// </summary>
     public static bool UsableOutsideCombat(Item item) =>
         item.Category is ItemCategory.Herb or ItemCategory.Potion or ItemCategory.Scroll
-            or ItemCategory.FullMapReveal;
+            or ItemCategory.FullMapReveal or ItemCategory.Antidote;
 }

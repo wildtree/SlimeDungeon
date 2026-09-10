@@ -167,6 +167,31 @@ public sealed class ItemOverlay
                 _message = $"{item.Name}を使った。{(isHp ? "HP" : "MP")}が{amount}回復した";
                 break;
             }
+            case ItemCategory.Antidote:
+            {
+                // Poison is carried out of the fight now, so this is where most antidotes will actually be
+                // drunk: standing in a corridor watching a percent a step come off. The roll is the same one
+                // combat uses, and a failed attempt still costs the herb — which is what makes the higher
+                // ranks worth their price.
+                if (!player.Poisoned)
+                {
+                    _message = "毒にはかかっていない";
+                    break;
+                }
+
+                var cured = RandomUtil.Shared.NextDouble() < ConsumableEffects.AntidoteSuccessRate(item.Rank);
+                player.ConsumeOne(item);
+                if (cured)
+                {
+                    player.Poisoned = false;
+                    _message = $"{item.Name}を使った。毒が治った";
+                }
+                else
+                {
+                    _message = $"{item.Name}を使った。しかし効果がなかった";
+                }
+                break;
+            }
             case ItemCategory.FullMapReveal:
                 if (_revealFullMap is null)
                 {

@@ -201,7 +201,7 @@ public sealed class ForgeScreen : IScreen
         // Straight into the offer. A new piece is almost always meant to be worn, and the alternative was
         // leaving the shop and comparing two names on the equipment screen to find out if it was an upgrade.
         var made = player.Bag.LastOrDefault(i => i.ForgeId == recipe.Id);
-        var slots = made is null ? [] : EquipOfferPopup.Slots(made);
+        var slots = made is null ? [] : EquipOfferPopup.Slots(player, made);
         if (made is not null && slots.Length > 0)
         {
             _justForged = made;

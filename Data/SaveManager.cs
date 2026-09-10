@@ -109,6 +109,10 @@ public static class SaveManager
                 // The bag is worn but lives outside the Equipment dictionary, so it needs its own pass.
                 if (player.EquippedBag is { } worn)
                     EquipmentNames.MigrateStaleName(worn);
+                // A save written before belts existed has none. Rather than leaving it null forever and relying
+                // on the two-slot fallback, the character is handed the starting belt — so the belt row on the
+                // equipment screen shows something real and a better one found later has something to replace.
+                player.EquippedBelt ??= ItemFactory.Belt();
                 MigrateExpToCumulative(player);
                 MigrateDayCountToCalendar(player);
             }

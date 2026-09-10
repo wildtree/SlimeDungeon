@@ -100,6 +100,14 @@ public sealed class Player
             WornGear.Add(item.Name);
     }
 
+    /// <summary>
+    /// Whether the adventurer is poisoned. Lives on the character rather than on the battle because it no
+    /// longer ends with the battle: poison is carried out of the fight, down the corridor, and back to town if
+    /// nothing is done about it. That is the whole point of the change — an affliction that expired the moment
+    /// the last slime fell gave nobody a reason to carry a 毒消し草.
+    /// </summary>
+    public bool Poisoned { get; set; }
+
     /// <summary>Every title earned so far, in the order they were awarded. Titles are never lost.</summary>
     public List<TitleId> EarnedTitles { get; set; } = new();
 
@@ -161,8 +169,36 @@ public sealed class Player
     [JsonIgnore]
     public bool BagHasRoom => Bag.Count < BagCapacity;
 
-    /// <summary>The two consumable slots, in the order every menu lists them.</summary>
-    public static readonly EquipSlot[] ItemSlots = { EquipSlot.Item1, EquipSlot.Item2 };
+    /// <summary>
+    /// The belt, which is what decides how many consumables can be reached mid-fight.
+    ///
+    /// Held outside <see cref="Equipment"/> for the same reason the bag is: it is not worn in one of the body
+    /// slots, it is the thing the item slots hang off. A save written before belts existed loads with this null
+    /// and falls back to the two slots the game always had, so nobody wakes up with an empty belt.
+    /// </summary>
+    public Item? EquippedBelt { get; set; }
+
+    /// <summary>What an adventurer with no belt at all gets — the two slots that used to be hard-coded.</summary>
+    public const int DefaultItemSlots = 2;
+
+    [JsonIgnore]
+    public int ItemSlotCount =>
+        Math.Clamp(EquippedBelt?.BeltSlots ?? DefaultItemSlots, 0, AllItemSlots.Length);
+
+    /// <summary>Every item slot the save format knows about, in the order every menu lists them.</summary>
+    public static readonly EquipSlot[] AllItemSlots =
+    [
+        EquipSlot.Item1, EquipSlot.Item2, EquipSlot.Item3, EquipSlot.Item4,
+        EquipSlot.Item5, EquipSlot.Item6, EquipSlot.Item7, EquipSlot.Item8,
+    ];
+
+    /// <summary>
+    /// The slots this adventurer actually has, which is however many their belt provides. Everything that
+    /// lists, fills or searches the item slots goes through here — a downgrade to a smaller belt has to make
+    /// the surplus slots stop existing everywhere at once, not in most places.
+    /// </summary>
+    [JsonIgnore]
+    public IEnumerable<EquipSlot> ItemSlots => AllItemSlots.Take(ItemSlotCount);
 
     /// <summary>Consumables readied in the item slots — the only ones reachable during a fight.</summary>
     [JsonIgnore]
@@ -375,6 +411,7 @@ public sealed class Player
     {
         var p = new Player { Name = name, Gender = gender };
         p.EquippedBag = ItemFactory.Bag();
+        p.EquippedBelt = ItemFactory.Belt();
 
         var wand = ItemFactory.WoodWand();
         p.Equipment[EquipSlot.RightHand] = wand;
@@ -391,6 +428,12 @@ public sealed class Player
     {
         displaced = null;
         if (!item.CanEquipToSlot(slot))
+            return false;
+
+        // The item is happy in any item slot; whether this adventurer *has* that slot is the belt's business,
+        // and the item has no way to know. Refusing here is what stops a slot beyond the belt's capacity from
+        // being filled — and, on a downgrade to a smaller belt, from being filled again.
+        if (AllItemSlots.Contains(slot) && !ItemSlots.Contains(slot))
             return false;
 
         Equipment.TryGetValue(slot, out displaced);

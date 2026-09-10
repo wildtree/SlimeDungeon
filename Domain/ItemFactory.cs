@@ -14,6 +14,14 @@ public static class ItemFactory
     public static Item WoodShoes() => new() { Name = "木の靴", Category = ItemCategory.Shoes, StatBonus = 1, Value = 15 };
     public static Item Bag() => new() { Name = "袋", Category = ItemCategory.Bag, BagCapacity = 3, Value = 10 };
 
+    /// <summary>The belt every adventurer registers with: two pouches, which is the capacity the game had
+    /// hard-coded before belts were a thing.</summary>
+    public static Item Belt() => new()
+    {
+        Name = EquipmentNames.Belt(Rank.H), Category = ItemCategory.Belt,
+        BeltSlots = Player.DefaultItemSlots, Value = 10,
+    };
+
     /// <summary>
     /// Equipment power per rank. This has to follow the same 1.6x-per-rank curve the monsters use: on a
     /// linear curve, armour peaked around 7 DEF while a rank-A monster hit for 107, so high-rank play was
@@ -51,6 +59,27 @@ public static class ItemFactory
     /// early find doesn't trivialize the bag-space economy.</summary>
     public static Item CreateBag(Rank rank) =>
         new() { Name = EquipmentNames.Bag(rank), Category = ItemCategory.Bag, Rank = rank, BagCapacity = 2 + (int)rank, Value = (int)rank * 8 };
+
+    /// <summary>
+    /// Belts drop in dungeons and nowhere else, exactly like bags — a shop selling carrying capacity would turn
+    /// the whole pack-space economy into a purchase rather than a find.
+    ///
+    /// Two pouches at rank H rising to eight at SS, which is the ceiling the slot enum provides. The curve is
+    /// deliberately not linear: the first extra slot is worth far more than the seventh, so the low ranks are
+    /// spaced closely together and the top of the ladder has to be earned a rank at a time.
+    /// </summary>
+    public static Item CreateBelt(Rank rank) =>
+        new()
+        {
+            Name = EquipmentNames.Belt(rank), Category = ItemCategory.Belt, Rank = rank,
+            BeltSlots = BeltSlotsFor(rank), Value = (int)rank * 10,
+        };
+
+    private static int BeltSlotsFor(Rank rank) => rank switch
+    {
+        Rank.H => 2, Rank.G => 2, Rank.F => 3, Rank.E => 3, Rank.D => 4,
+        Rank.C => 4, Rank.B => 5, Rank.A => 6, Rank.S => 7, _ => 8,
+    };
 
     public static Item CreateHerb(Rank rank) =>
         new() { 

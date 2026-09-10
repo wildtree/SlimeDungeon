@@ -39,11 +39,13 @@ public sealed class FieldMagicMenu
     public void Close() => IsOpen = false;
 
     /// <summary>
-    /// Whether a spell does anything with no enemy in front of you. Healing does; attack magic has nothing to
-    /// hit, and Cure only matters where poison is inflicted, which is mid-fight.
+    /// Whether a spell does anything with no enemy in front of you. Healing does, and so does キュア now that
+    /// poison is carried out of the fight — that spell used to be excluded on the grounds that there is never
+    /// anything to cure in the field, which stopped being true the moment poison outlived its battle. Attack
+    /// magic still has nothing to hit.
     /// </summary>
     public static bool IsCastableInField(LearnedSpell spell) =>
-        SpellDefinitions.All[spell.Id].Effect == SpellEffect.Heal;
+        SpellDefinitions.All[spell.Id].Effect is SpellEffect.Heal or SpellEffect.Cure;
 
     /// <summary>Runs one frame. Returns a message to show the player when something happened, else null.</summary>
     public string? Update(GameContext ctx)
@@ -78,6 +80,27 @@ public sealed class FieldMagicMenu
         {
             IsOpen = false;
             return "MPが足りない";
+        }
+
+        if (SpellDefinitions.All[spell.Id].Effect == SpellEffect.Cure)
+        {
+            // Refused before the MP is spent rather than after, the same way a full-health heal is: casting
+            // into nothing and being charged for it is the kind of thing a player only forgives once.
+            if (!player.Poisoned)
+            {
+                IsOpen = false;
+                return "毒にはかかっていない";
+            }
+
+            player.Stats.Mp -= cost;
+            player.Counters.SpellsCast++;
+            IsOpen = false;
+
+            if (RandomUtil.Shared.NextDouble() >= SpellDefinitions.CureSuccessRate(spell.Rank))
+                return $"{SpellDefinitions.NameOf(spell.Id)}！ しかし効果がなかった";
+
+            player.Poisoned = false;
+            return $"{SpellDefinitions.NameOf(spell.Id)}！ 毒が治った";
         }
 
         if (player.Stats.Hp >= player.Stats.MaxHp)

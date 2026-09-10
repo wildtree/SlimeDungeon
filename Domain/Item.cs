@@ -7,7 +7,13 @@ namespace SlimeDungeon.Domain;
 /// by name — so entries may be added freely, but an existing name must never be changed or a save would load
 /// with that piece of gear silently missing.
 /// </summary>
-public enum EquipSlot { RightHand, LeftHand, Arm, Body, Head, Feet, Item1, Item2 }
+// Serialised as integers, so entries may only be appended. Item3..Item8 arrived with the belt: how many of
+// them are actually usable is the belt's business, not this enum's.
+public enum EquipSlot
+{
+    RightHand, LeftHand, Arm, Body, Head, Feet,
+    Item1, Item2, Item3, Item4, Item5, Item6, Item7, Item8,
+}
 
 /// <summary>
 /// Serialised as integers in existing saves, so entries may only ever be appended — inserting one would turn
@@ -29,6 +35,9 @@ public enum ItemCategory
 
     /// <summary>Ore prised out of a metal slime. Carried like anything else, forged with, sold or delivered.</summary>
     Material,
+
+    /// <summary>Worn, and holds the consumables that can be reached mid-fight. See <see cref="Player.EquippedBelt"/>.</summary>
+    Belt,
 }
 
 public enum WeaponKind { Sword, Wand }
@@ -64,6 +73,10 @@ public sealed class Item
 
     /// <summary>Bag: number of inventory slots it grants.</summary>
     public int BagCapacity { get; init; }
+
+    /// <summary>Belt: how many consumables it can hold ready. Zero on everything else, which is also what a
+    /// save written before belts existed loads with — see <see cref="Player.ItemSlotCount"/>.</summary>
+    public int BeltSlots { get; init; }
 
     /// <summary>Scroll: the spell it teaches.</summary>
     public SpellId SpellTaught { get; init; }
@@ -110,7 +123,8 @@ public sealed class Item
     /// bag picked up in a dungeon could only ever be thrown away.
     /// </summary>
     [JsonIgnore]
-    public bool HasEquipSlot => IsEquippable || IsPocketable || Category == ItemCategory.Bag;
+    public bool HasEquipSlot => IsEquippable || IsPocketable
+                                || Category is ItemCategory.Bag or ItemCategory.Belt;
 
     /// <summary>
     /// Which slot this item belongs in. The consumable case is answered from <see cref="IsPocketable"/> rather
@@ -120,8 +134,11 @@ public sealed class Item
     /// </summary>
     public bool CanEquipToSlot(EquipSlot slot)
     {
+        // Any item slot will do as far as the item is concerned. How many of them the adventurer actually has
+        // depends on the belt they are wearing, which is a fact about the person and not about the herb — see
+        // <see cref="Player.TryEquip"/>, where the capacity is enforced.
         if (IsPocketable)
-            return slot is EquipSlot.Item1 or EquipSlot.Item2;
+            return Player.AllItemSlots.Contains(slot);
 
         return Category switch
         {
@@ -145,6 +162,7 @@ public sealed class Item
         StatBonus = StatBonus,
         Def = Def,
         BagCapacity = BagCapacity,
+        BeltSlots = BeltSlots,
         SpellTaught = SpellTaught,
         PotionKind = PotionKind,
         ForgeId = ForgeId,

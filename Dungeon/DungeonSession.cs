@@ -21,6 +21,32 @@ public sealed class DungeonSession
     public string? Message { get; set; }
     public float MessageTimer { get; set; }
 
+    /// <summary>
+    /// A wash of colour over the screen, fading out — how long is left, and how strong it started.
+    ///
+    /// Poison damage taken while walking has no animation of its own and no enemy attached to it: the numbers
+    /// simply go down while a line of text appears in the corner, which is easy to walk straight past. The
+    /// flash is what makes it register as something happening to you rather than as bookkeeping.
+    /// </summary>
+    public float FlashTimer { get; set; }
+
+    public float FlashDuration { get; set; } = 1f;
+
+    public byte FlashPeak { get; set; }
+
+    public void Flash(byte peak, float seconds)
+    {
+        // Never shortens a flash already running: a heavy hit landing over a light one should not be dimmed by
+        // it. Taking the stronger of the two is what keeps a poisoned step onto poisoned ground reading as the
+        // worse event it is.
+        if (peak < FlashPeak && FlashTimer > 0)
+            return;
+
+        FlashPeak = peak;
+        FlashDuration = seconds;
+        FlashTimer = seconds;
+    }
+
     [SetsRequiredMembers]
     public DungeonSession(DungeonMap map)
     {

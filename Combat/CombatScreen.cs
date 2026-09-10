@@ -395,9 +395,15 @@ public sealed class CombatScreen : IScreen
     {
         var logStart = _battle.Log.Count;
 
-        _pendingPlayerAction?.Invoke();
+        // Poison bites first, before anything in the round happens. The command is already locked in, so an
+        // adventurer who chose to attack while poisoned can be brought down by the poison before their blow
+        // ever lands — which is the point of moving it here: being poisoned has to change which command is the
+        // safe one, and it cannot do that if it resolves after the choice has already paid off.
+        _battle.ApplyPoisonTick();
+
+        if (!_battle.BattleOver)
+            _pendingPlayerAction?.Invoke();
         _pendingPlayerAction = null;
-        _battle.ApplyPlayerTurnEndPoisonTick();
 
         if (!_battle.BattleOver)
         {

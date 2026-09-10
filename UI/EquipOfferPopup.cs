@@ -23,10 +23,14 @@ public static class EquipOfferPopup
     /// pair for anything pocketable; everything else has exactly one home. Empty for things that go nowhere,
     /// which is how a caller knows not to ask at all.
     /// </summary>
-    public static EquipSlot[] Slots(Item item)
+    /// <param name="player">
+    /// Needed because the item slots are no longer a fixed pair: how many an adventurer has is whatever their
+    /// belt provides, so the offer has to ask the person rather than assume two.
+    /// </param>
+    public static EquipSlot[] Slots(Player player, Item item)
     {
         if (item.IsPocketable)
-            return [EquipSlot.Item1, EquipSlot.Item2];
+            return player.ItemSlots.ToArray();
 
         return item.Category switch
         {
@@ -89,6 +93,12 @@ public static class EquipOfferPopup
         EquipSlot.Feet => "足",
         EquipSlot.Item1 => "アイテム1",
         EquipSlot.Item2 => "アイテム2",
+        EquipSlot.Item3 => "アイテム3",
+        EquipSlot.Item4 => "アイテム4",
+        EquipSlot.Item5 => "アイテム5",
+        EquipSlot.Item6 => "アイテム6",
+        EquipSlot.Item7 => "アイテム7",
+        EquipSlot.Item8 => "アイテム8",
         _ => slot.ToString(),
     };
 
@@ -103,7 +113,7 @@ public static class EquipOfferPopup
     /// </summary>
     public static bool IsUpgrade(Player player, Item item)
     {
-        var slots = Slots(item);
+        var slots = Slots(player, item);
 
         // A slot standing empty is always worth offering: there is nothing to weigh it against and nothing to
         // lose by putting it on.

@@ -337,7 +337,7 @@ public sealed class ShopScreen : IScreen
         // it is actually a step up. Both halves matter: a shop trip buys plenty of gear that is not an upgrade,
         // and readied consumables have two slots that are usually empty, so without the gear test every single
         // herb would have interrupted with "wear it?".
-        var slots = EquipOfferPopup.Slots(item);
+        var slots = EquipOfferPopup.Slots(player, item);
         if (item.IsEquippable && slots.Length > 0 && EquipOfferPopup.IsUpgrade(player, item))
         {
             _justBought = item;
