@@ -1,0 +1,37 @@
+//! 窓を開かずに画面を動かす: 画像の書き出しと、でたらめ操作での耐久試験。
+use slime_core::{battle::*, data::*, dungeon::*, gfx::*, player::*, quest, rng::Rng, save, ui::*};
+fn write(f: &Frame, p: &str) { let mut o = format!("P6 {} {} 255\n", W, H).into_bytes(); for c in &f.px { let v = f.pal[*c as usize]; o.extend([(v >> 8 & 15) as u8 * 17, (v >> 4 & 15) as u8 * 17, (v & 15) as u8 * 17]); } std::fs::write(p, o).unwrap(); }
+fn key(c: char) -> Keys { let mut k = Keys::default(); match c { 'u' => k.up = true, 'd' => k.down = true, 'l' => k.left = true, 'r' => k.right = true, 'x' => k.ok = true, 'z' => k.cancel = true, 's' => k.menu = true, 'a' => k.sub = true, _ => {} } k }
+struct R { g: Game, f: Frame, dir: String }
+impl R {
+    /// 文字ごとに一回押す。'.'は待ち、'@名前;'で撮影
+    fn run(&mut self, s: &str) { let mut it = s.chars(); while let Some(c) = it.next() { if c == '@' { let n: String = it.by_ref().take_while(|c| *c != ';').collect(); for _ in 0..14 { self.g.tick(Keys::default()); } self.g.draw(&mut self.f); write(&self.f, &format!("{}/{}.ppm", self.dir, n)); continue; } let k = key(c); for _ in 0..3 { self.g.tick(k); } for _ in 0..if c == '.' { 40 } else { 12 } { self.g.tick(Keys::default()); } } }
+}
+fn veteran() -> Player {
+    let mut p = Player::new("アルト", false, false, 7); let mut r = Rng::new(4); p.lv = 24; p.base_hp = 170; p.base_mp = 40; p.st = 22; p.wi = 14; p.te = 12; p.sp = 12; p.gold = 4820; p.day = 41; p.rank = 5; p.gp = 170; p.boss = [2, 1, 1, 1, 1, 0, 0, 0, 0]; p.town = [3, 3, 3, 2, 2]; p.perks = vec![3, 10, 6, 0]; p.mastery = [420, 40, 90, 10, 0]; p.quest_done = 23; p.dives = 38; p.drops = 6400;
+    let mut w = Gear::new(SWORD, 5); w.plus = 2; w.affix = 1; w.cores[0] = Some((RED as u8, 2)); p.equip[0] = Some(w); let mut a = Gear::new(ARMOR, 4); a.cores[0] = Some((KNIGHT as u8, 1)); p.equip[1] = Some(a); let mut c = Gear::new(CHARM, 4); c.cores = vec![Some((HEALER as u8, 2)), Some((ICE as u8, 1))]; p.equip[2] = Some(c);
+    for k in 0..12 { let mut g = Gear::new(k % 7, 3 + k % 3); g.affix = k; g.plus = k % 4; p.bag.push(g); p.add_core(k as usize, 1); p.add_core(k as usize, 1 + k as usize % 2); } p.items = [4, 3, 1, 2, 0, 2, 1, 2, 1, 1, 1, 1]; p.bag_size = 20; p.ore = [0, 3, 8, 6, 12, 9, 0, 0]; p.ore_seen = [true, true, true, true, true, true, false, false]; p.goo = 64; p.gem = 3; p.herb = [9, 4, 6]; for (i, k) in p.kills.iter_mut().enumerate() { *k = [120, 44, 31, 18, 22, 9, 14, 6][i % 8] * (i < 18 || i == 21) as i32; } p.kills[22] = 2; for t in [1, 3, 5, 14] { p.titles[t] = true; } quest::new_day(&mut p, &mut r); for q in p.quests.iter_mut().take(3) { q.taken = true; } p.quests[0].prog = p.quests[0].n; let d = p.derived(); p.hp = d.maxhp * 7 / 10; p.mp = d.maxmp * 8 / 10; p
+}
+pub fn shots(dir: &str) {
+    std::fs::create_dir_all(dir).unwrap(); let new = |s: [Option<Vec<u8>>; 4]| R { g: Game::new(12345, s), f: Frame::new(), dir: dir.into() };
+    let mut r = new([None, None, None, None]); r.run("...@01title;x@02slot;x@03sex;x@04name;"); r.run("s@04name2;x@05mode;x..@06welcome;xxxx.@07walk;xx@08quests;xz"); r.run("zd@09shop;xdx@10gear;xx@11bought;z"); r.run("zuudxx.");
+    let v = veteran(); let mut r = new([Some(save::encode(&v)), None, None, None]); r.run("..x@12load;x..@13town;x@14guild;x@15quests;zdx@16report;zzdxd"); r.run("x@17buygear;zdx@18sell;zz"); r.run("dx@19smith;xddd@20craft;x@21kind;zzdx@22plus;zz"); r.run("dx@23pharm;x@24brew;zdx@25fuse;zz"); r.run("dx@26inn;dx@27meal;z"); r.run("s@28equip;xdx@29core;zz"); r.run("d@30items;d@31magic;d@32card;dx@33dex;ddddddd@34dex2;zd@35quest;s"); r.run("ux.@36sleep;x.@37level;x.xxz.d@38gate;xdddd@39gate2;");
+    // ダンジョン各種
+    for d in 0..8 { let mut v = veteran(); v.rank = 9; v.boss = [1; 9]; v.lv = 40; v.omens = [d as u8; 8]; let mut r = new([Some(save::encode(&v)), None, None, None]); r.run("..xx.uxxx"); r.g.g.p.hp = 900; if r.g.g.dive.is_none() { panic!("ダンジョンに入れない {d}"); } let mut dv = Dive::new(d, &mut r.g.g.p, &mut r.g.g.rng); if d % 2 == 1 { dv.reveal(); } if d == 6 { dv.enter(8, &mut r.g.g.p, &mut r.g.g.rng); } r.g.g.dive = Some(dv); r.run(&format!("@{}field;", 40 + d));
+        // 戦闘
+        let dv = r.g.g.dive.as_mut().unwrap(); let (x, y) = [(1, 0), (-1, 0), (0, 1), (0, -1)].into_iter().map(|(a, b)| (dv.x + a, dv.y + b)).find(|(a, b)| dv.tile(*a, *b) != WALL).unwrap(); let sp = [GREEN, BLUE, BOMB, KNIGHT, MIST, MIRROR, BOSS0 + 6, BOSS0 + 7][d]; let mates: Vec<usize> = [vec![PUDDING, SOIL], vec![POISON, SLEEPY], vec![RED, SPIKE, RUBBER], vec![YELLOW, HEALER, MAGE], vec![SHADOW, METAL], vec![ICE, JEWEL, MIMIC], vec![], vec![]][d].clone(); dv.foes.clear(); dv.foes.push(Foe { x, y, ox: x, oy: y, sp, var: if d == 1 { 5 } else { 0 }, awake: true, boss: sp >= BOSS0, mates }); let dir = if x > dv.x { 'r' } else if x < dv.x { 'l' } else if y > dv.y { 'd' } else { 'u' };
+        r.run(&format!("{dir}.....@{}battle;", 50 + d)); r.run(["xx.@58hit;", "dx@59tech;", "ddx@60spell;", "dddx@61item;", "x@62target;", "ddddx.@63guard;", "x.@64boss;", "x..@65last;"][d]); let _ = Act::Guard; }
+    // 決着の画面: 6=王さま 7=真のぬし 8=力つきる
+    for k in [6usize, 7, 8] {
+        let mut v = veteran(); v.lv = 40; v.st = 900; v.hard = k == 8; let mut r = new([Some(save::encode(&v)), None, None, None]); r.run("..xx.uxxx"); r.g.g.p.rank = 9;
+        let (d, f) = if k == 7 { (7, 30) } else { (6, 8) }; let mut dv = Dive::new(d, &mut r.g.g.p, &mut r.g.g.rng); dv.enter(f, &mut r.g.g.p, &mut r.g.g.rng); dv.foes.truncate(1); dv.foes[0].x = dv.x; dv.foes[0].y = dv.y - 2; if k == 8 { r.g.g.p.st = 1; } r.g.g.dive = Some(dv); r.run("uu..");
+        for n in 0..9 { for _ in 0..if k == 8 { if n > 6 { 3 } else { 1 } } else if n == 0 { 14 } else { 3 } { r.g.g.p.hp = if k == 8 { 1 } else { 9999 }; r.run("x."); } r.run(&format!("@{}end{};", k * 10 + 10 + n, k)); }
+    }
+}
+pub fn monkey(n: u32) {
+    let hs: Vec<_> = (0..n).map(|s| std::thread::spawn(move || { let mut r = Rng::new(s * 7919 + 13); let v = match s % 3 { 0 => None, _ => { let mut v = veteran(); if s % 3 == 2 { v.rank = 9; v.boss = [1; 9]; v.hard = s % 2 == 0; v.lv = 45; v.base_hp = 700; v.st = 90; } Some(save::encode(&v)) } }; let mut g = Game::new(s + 1, [v, None, None, None]); let mut f = Frame::new(); let (mut dives, mut saves, mut fights) = (0, 0, 0); let mut was = false;
+        for t in 0..400_000u32 { if t % 8000 == 7999 { let mut v = veteran(); v.lv = 5 + r.below(45); v.rank = r.range(3, 9) as usize; v.hard = r.pct(30); v.base_hp = 40 * v.lv; v.st = 2 * v.lv; v.drops = r.below(90000); g = Game::new(t + s, [Some(save::encode(&v)), None, None, None]); } let ks = ['u', 'd', 'l', 'r', 'x', 'x', 'x', 'x', 'z', 's', '.', 'a']; let c = *r.pick(&ks); let hold = if "udlr".contains(c) { r.range(2, 30) } else { 2 }; for _ in 0..hold { g.tick(key(c)); } g.tick(Keys::default()); if t % 7 == 0 { g.draw(&mut f); assert!(f.px.iter().all(|p| *p < 16)); }
+            let d = g.g.dive.is_some(); if d && !was { dives += 1; } was = d; for o in g.take_out() { match o { Out::Save(k, b) if k < 3 => { saves += 1; assert!(save::decode::<Player>(&b).is_some()); } Out::Se("encounter") => fights += 1, _ => {} } } let p = &g.g.p; assert!(p.gold >= 0 && p.goo >= 0 && p.gem >= 0 && p.herb.iter().all(|h| *h >= 0) && p.ore.iter().all(|h| *h >= 0) && p.mp >= 0 && p.items.iter().all(|i| *i >= 0), "負の値 {p:?}"); }
+        println!("猿{s}: 冒険{dives} 戦闘{fights} 記録{saves} Lv{} {}日目 G{} ランク{}", g.g.p.lv, g.g.p.day, g.g.p.gold, RANK[g.g.p.rank]); })).collect();
+    let mut bad = 0; for h in hs { if h.join().is_err() { bad += 1; } } println!("異常終了 {bad}/{n}"); if bad > 0 { std::process::exit(1); }
+}
