@@ -97,7 +97,7 @@ impl Scene for Ask {
 }
 pub fn status_panel(f: &mut Frame, g: &G, x: i32, y: i32) {
     let p = &g.p; let d = p.derived();
-    f.text(x, y, &p.name, 4); f.text_r(x + 212, y, &format!("Lv{}  {}級", p.lv, crate::data::RANK[p.rank]), 8);
+    f.text(x, y, &p.name, 4); f.text_r(x + 212, y, &format!("Lv{} {}級", p.lv, crate::data::RANK[p.rank]), 8);
     f.text12(x, y + 22, "HP", 4); f.bar(x + 18, y + 23, 100, 10, p.hp, d.maxhp, if p.hp * 4 < d.maxhp { 6 } else { 8 }); let s = format!("{}/{}", p.hp.max(0), d.maxhp); f.text_r(x + 212, y + 19, &s, 4);
     f.text12(x, y + 40, "MP", 4); f.bar(x + 18, y + 41, 100, 10, p.mp, d.maxmp, 4); let s = format!("{}/{}", p.mp, d.maxmp); f.text_r(x + 212, y + 37, &s, 4);
 }

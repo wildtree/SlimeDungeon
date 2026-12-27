@@ -26,6 +26,8 @@ impl Scene for Title {
 }
 const KANA: [&str; 3] = ["あいうえおはひふへほかきくけこまみむめもさしすせそや ゆ よたちつてとらりるれろなにぬねのわをん！？がぎぐげごばびぶべぼざじずぜぞぱぴぷぺぽだぢづでどっゃゅょーぁぃぅぇぉ・☆♪★ ", "アイウエオハヒフヘホカキクケコマミムメモサシスセソヤ ユ ヨタチツテトラリルレロナニヌネノワヲン！？ガギグゲゴバビブベボザジズゼゾパピプペポダヂヅデドッャュョーァィゥェォ・☆♪★ヴ", "ABCDEabcdeFGHIJfghijKLMNOklmnoPQRSTpqrstUVWXYuvwxyZ0123z456789   -.'                                 "];
 const NAMES: [[&str; 5]; 2] = [["アルト", "レオン", "カイ", "ハルト", "ノア"], ["リーナ", "ミント", "ソフィ", "ユズ", "エマ"]];
+/// 名前の最大文字数。全角で8文字(128ドット)まで各画面に収まる
+pub const NAME_MAX: usize = 8;
 pub struct Naming { step: u8, girl: bool, hard: bool, name: Vec<char>, page: usize, x: i32, y: i32, c: Cur }
 impl Naming { pub fn new() -> Self { Naming { step: 0, girl: false, hard: false, name: vec![], page: 0, x: 0, y: 0, c: Cur::default() } } }
 impl Scene for Naming {
@@ -36,7 +38,7 @@ impl Scene for Naming {
             1 => { let o = (self.x, self.y); if i.on.left { self.x = (self.x + 9) % 10; } if i.on.right { self.x = (self.x + 1) % 10; } if i.on.up { self.y = (self.y + 10) % 11; } if i.on.down { self.y = (self.y + 1) % 11; } if o != (self.x, self.y) { g.se("cursor"); }
                 if i.on.cancel { g.se("cancel"); if self.name.pop().is_none() { self.step = 0; } } if i.on.sub { self.page = (self.page + 1) % 3; g.se("ok"); }
                 if i.on.menu { self.y = 10; self.x = 9; }
-                if i.on.ok { if self.y < 10 { let ch = KANA[self.page].chars().nth((self.y * 10 + self.x) as usize).unwrap_or(' '); if ch != ' ' && self.name.len() < 6 { self.name.push(ch); g.se("ok"); } else { g.se("no"); } }
+                if i.on.ok { if self.y < 10 { let ch = KANA[self.page].chars().nth((self.y * 10 + self.x) as usize).unwrap_or(' '); if ch != ' ' && self.name.len() < NAME_MAX { self.name.push(ch); g.se("ok"); } else { g.se("no"); } }
                     else { match self.x { 0..=2 => { self.page = (self.page + 1) % 3; g.se("ok"); } 3..=5 => { self.name = g.rng.pick(&NAMES[self.girl as usize]).chars().collect(); g.se("ok"); } 6..=7 => { self.name.pop(); g.se("cancel"); } _ => if self.name.is_empty() { g.se("no") } else { g.se("ok"); self.step = 2; self.c = Cur::default(); } } } } }
             _ => match self.c.step(g, i, 2, 2) { Pick::Back => self.step = 1, Pick::Ok(k) => { self.hard = k == 1; g.se("rank"); let n: String = self.name.iter().collect(); let s = g.rng.next(); g.p = Player::new(&n, self.girl, self.hard, s); quest::new_day(&mut g.p, &mut g.rng); g.p.omens = [0; N_DUNGEONS];
                 let t = Box::new(town_ui::Town::new(g, 0)); g.save(); let m = Msg::new(vec![format!("ようこそ、{}さん。冒険者ギルドへ！", g.p.name), "この町のまわりのダンジョンには、なぜかスライムしかいません。魔王も、さらわれた姫も、とくにいません。".to_string(), "気が向いたら依頼を受けて、もぐって、帰って、眠る。それが ここの冒険者の暮らしです。".to_string(), "まずは雑貨店で武器を買ってみてください。お守りにはヒールの核をはめておきました。それでは、よい一日を！".to_string()]); let mut m = m; m.then = None; return Go::To(Box::new(Two(Some(t), Some(m)))); } _ => {} },
@@ -44,7 +46,7 @@ impl Scene for Naming {
     }
     fn draw(&self, g: &G, f: &mut Frame) {
         f.pic("guild", 0, 0, true); f.shade(0, 0, 640, 400, 0); f.rect(400, 0, 240, 400, 0); f.shade(400, 0, 240, 400, 1);
-        f.win(60, 30, 520, 50); f.title(76, 22, "冒険者登録"); f.text(90, 50, "名前", 8); let mut x = 140; for k in 0..6 { f.rect(x, 68, 18, 2, 2); if let Some(c) = self.name.get(k) { let mut b = [0; 4]; f.text(x, 50, c.encode_utf8(&mut b), 4); } x += 22; } f.text(300, 50, if self.step == 0 { "" } else if self.girl { "女性" } else { "男性" }, 4);
+        f.win(60, 30, 520, 50); f.title(76, 22, "冒険者登録"); f.text(90, 50, "名前", 8); let mut x = 140; for k in 0..NAME_MAX { f.rect(x, 68, 18, 2, 2); if let Some(c) = self.name.get(k) { let mut b = [0; 4]; f.text(x, 50, c.encode_utf8(&mut b), 4); } x += 22; } f.text(340, 50, if self.step == 0 { "" } else if self.girl { "女性" } else { "男性" }, 4);
         match self.step {
             0 => { f.win(180, 120, 280, 120); f.text(204, 136, "性別を選んでください。", 4); f.text12(204, 156, "(能力に差はありません)", 2); list(f, g, 204, 178, 160, 2, &[Row::new("男性"), Row::new("女性")], &self.c, true); f.rect(390, 178, 48, 48, 0); f.spr(if self.c.i == 0 { "hero0_0_0" } else { "hero1_0_0" }, 402, 190); }
             1 => { f.win(130, 96, 380, 292); for y in 0..10 { for x in 0..10 { let c = KANA[self.page].chars().nth((y * 10 + x) as usize).unwrap_or(' '); let (px, py) = (152 + x * 32 + if x >= 5 { 14 } else { 0 }, 110 + y * 24); if self.x == x && self.y == y { f.rect(px - 5, py - 3, 26, 22, 6); } let mut b = [0; 4]; f.text(px, py, c.encode_utf8(&mut b), 4); } }

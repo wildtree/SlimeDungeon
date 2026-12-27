@@ -35,3 +35,10 @@ pub fn monkey(n: u32) {
         println!("猿{s}: 冒険{dives} 戦闘{fights} 記録{saves} Lv{} {}日目 G{} ランク{}", g.g.p.lv, g.g.p.day, g.g.p.gold, RANK[g.g.p.rank]); })).collect();
     let mut bad = 0; for h in hs { if h.join().is_err() { bad += 1; } } println!("異常終了 {bad}/{n}"); if bad > 0 { std::process::exit(1); }
 }
+#[cfg(test)]
+#[test] fn 名前は八文字まで登録できて記録に残る() {
+    let mut r = R { g: Game::new(1, [None, None, None, None]), f: Frame::new(), dir: String::new() };
+    r.run("...xxx"); r.run("zzz"); r.run("xxxxxxxxx"); r.run("sx"); r.run("x.."); // おまかせ名は3文字以下。消してから「あ」を9回
+    assert_eq!(r.g.g.p.name, "あ".repeat(8));
+    let b = r.g.take_out().into_iter().find_map(|o| match o { Out::Save(0, b) => Some(b), _ => None }).unwrap(); assert_eq!(save::decode::<Player>(&b).unwrap().name.chars().count(), 8);
+}
