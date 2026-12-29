@@ -28,7 +28,94 @@ LinuxではALSAとudevの開発用ファイル(`libasound2-dev` `libudev-dev`)�
 
 記録は町で自動的に残ります。ダンジョンの途中で閉じると、次は町に帰ってきたところから始まります。
 
-記録の場所: Windows `%APPDATA%\WildTreeJP\SlimeDungeon2`、macOS `~/Library/Application Support/WildTreeJP/SlimeDungeon2`、Linux `~/.local/share/WildTreeJP/SlimeDungeon2`。環境変数 `SLIME_DUNGEON_DATA` で変えられます。前の版(C#)の記録とは別で、引き継ぎはありません。
+記録の場所: Windows `%APPDATA%\WildTreeJP\SlimeDungeon2`、macOS `~/Library/Application Support/WildTreeJP/SlimeDungeon2`、Linux `~/.local/share/WildTreeJP/SlimeDungeon2`。Web版はブラウザの中です。環境変数 `SLIME_DUNGEON_DATA` で変えられます(Web版とAndroid版を除く)。前の版(C#)の記録とは別で、引き継ぎはありません。
+
+## 配布用に作る
+
+できたものはすべて `dist/` に入ります。
+
+| 機種 | 作り方 | できるもの |
+|---|---|---|
+| Windows | `powershell -ExecutionPolicy Bypass -File packaging\windows\build.ps1` | `SlimeDungeon-<版>-windows-x64-setup.exe` |
+| Linux | `sh packaging/linux/build-deb.sh` | `slimedungeon_<版>_<機種>.deb` |
+| Web | `python web/build.py --zip` | `web/` と `SlimeDungeon-<版>-web.zip` |
+| Android | 下の「Android版」 | `.apk` `.aab` |
+
+版の番号は、WindowsとLinuxは `desktop/Cargo.toml`、Webは `web/Cargo.toml`、Androidは `android/Cargo.toml` の `version` です。
+
+### Windows
+
+Inno Setup 7 を使います。ふつうは自分だけに(管理者の許可なしで)入り、全員用も選べます。アンインストールしても記録は残ります。
+
+### Linux
+
+Ubuntuなどの上(WSLでもよい)で作ります。
+
+```
+sudo apt install cargo dpkg-dev pkg-config libasound2-dev libudev-dev
+sh packaging/linux/build-deb.sh
+sudo apt install ./dist/slimedungeon_2.0.0_amd64.deb
+```
+
+Ubuntu 26.04で作ったものは、glibc 2.39以上(Ubuntu 24.04、Debian 13 など)に入ります。もっと古いLinuxに入れたいときは、その古いLinuxの上で作ります。
+`DEB_MAINTAINER="名前 <メール>"` を付けると、作った人の欄を変えられます。
+
+### Web版
+
+```
+rustup target add wasm32-unknown-unknown
+python web/build.py --serve          # 作って http://localhost:8080/ で試す
+```
+
+`dist/web/` の中身をそのままWebサーバに置けば動きます。サーバ側の仕掛けは要りません(`index.html` をファイルとして直接開いても動きません)。
+
+- スマートフォンやタブレットでは、Android版と同じ操作パッドが出ます。キーボードかゲームパッドを使うと引っ込み、画面に触るとまた出ます
+- 音は、最初に何か押したときから鳴ります(ブラウザの決まり)
+- 記録はそのブラウザの中に残ります。ブラウザのデータを消すと記録も消えます。ほかの版との引き継ぎはありません
+- **https** に置くと、一度開いたあとはオフラインでも動き、「ホーム画面に追加」でアプリのように使えます。httpでも遊ぶことはできます
+- 中身を入れ替えると、遊んでいる人に「新しい版があります」と出ます
+
+## Android版
+
+Android 8.0以降で動きます。操作パッドは、縦画面ではゲームの下に、横画面では左右に分かれて出ます(左: 十字キー・切替、右: 決定・取消・手帳)。
+外付けのゲームパッドとキーボードも使えます。「戻る」は取消と同じ働きです。
+
+Gradleは使わず、Android SDKの道具を直接呼んで作ります。要るものは Python、JDK 17以上、Android SDK(build-tools・platform・ndk)と、Rustの次の部品です。
+
+```
+rustup target add aarch64-linux-android x86_64-linux-android
+```
+
+### 試し用(デバッグ鍵)
+
+```
+python android/build.py              # dist/SlimeDungeon-<版>-android-debug.apk
+python android/build.py --install    # つないだ端末に入れて起動するところまで
+```
+
+アプリIDの末尾に `.debug` が付くので、配布用と並べて入れられます(記録も別になります)。
+
+### 配布用(自分の鍵)
+
+最初の一度だけ、鍵を作ります。**鍵ファイルとパスワードはなくさないこと**(なくすと、同じアプリの更新版を出せなくなります)。
+
+```
+keytool -genkeypair -v -keystore android/slimedungeon-upload.keystore -alias upload -keyalg RSA -keysize 4096 -validity 10000
+```
+
+`android/signing.properties.sample` を `android/signing.properties` という名前でコピーし、鍵の場所と別名を書きます。
+パスワードは環境変数で渡せます(ひな形がその形です)。空にしておけば、ビルドのときに聞かれます。
+
+```
+$env:SLIME_STORE_PASS = "...."
+$env:SLIME_KEY_PASS   = "...."
+python android/build.py --release          # dist/SlimeDungeon-<版>-android.apk
+python android/build.py --release --aab    # Google Play に出す .aab も
+```
+
+鍵の設定がなければ `--release` は止まります。デバッグ鍵で代用することはありません。
+鍵ファイル(`*.keystore` `*.jks`)と `signing.properties` は `.gitignore` に入れてあります。
+Google Play に更新版を出すときは、`android/Cargo.toml` の `version` を上げます(2.1.0 → 番号20100)。
 
 ## 構成
 
@@ -37,6 +124,9 @@ LinuxではALSAとudevの開発用ファイル(`libasound2-dev` `libudev-dev`)�
 | `core/` | 遊びのすべて。ルール・画面・絵・曲データ。`no_std`・整数のみ・外部ライブラリなし |
 | `core/src/data.rs` | スライム・装備・魔法・ダンジョンなどの数値表。調整はまずここ |
 | `desktop/` | 窓・キー・音・ファイルだけの薄い層(winit / softbuffer / cpal / gilrs) |
+| `android/` | Android版。`src/` が橋渡し(Rust)、`java/` が画面・パッド・音、`build.py` が組み立て |
+| `web/` | Web版。`src/` が橋渡し(Rust → WebAssembly)、`static/` が画面・パッド・音・記録、`build.py` が組み立て |
+| `packaging/` | Windowsのインストーラー、Linuxのdeb、アプリの絵 |
 | `devtools/` | 自動プレイ・画面の書き出し・でたらめ操作の耐久試験 |
 | `tools/` `art/` | 絵を作るPythonスクリプトと、その出力 |
 
@@ -47,7 +137,7 @@ cargo run --release -p devtools -- monkey 12         # でたらめ操作で落�
 cargo run --release -p devtools -- shot 出力先        # 全画面を画像(ppm)に
 ```
 
-絵を作り直すとき(Python + numpy + pillow): `tools/` で `gen_pics.py` `gen_slimes.py` `gen_map.py` を実行し、最後に `pack.py`。
+絵を作り直すとき(Python + numpy + pillow): `tools/` で `gen_pics.py` `gen_slimes.py` `gen_map.py` を実行し、最後に `pack.py`。アプリの絵(`packaging/icons/`)は `gen_icons.py`(Pillowだけでよい)。
 
 ## ほかの機種へ移すとき
 

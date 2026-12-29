@@ -1,0 +1,19 @@
+{
+  "name": "スライムダンジョン",
+  "short_name": "スライム",
+  "description": "町と一画面ダンジョンを行き来して、ゆるく依頼をこなすゲーム",
+  "lang": "ja",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "any",
+  "background_color": "#07080F",
+  "theme_color": "#07080F",
+  "icons": [
+    { "src": "icons/slimedungeon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/slimedungeon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

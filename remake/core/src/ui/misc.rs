@@ -7,7 +7,7 @@ impl Scene for Title {
     fn tick(&mut self, g: &mut G, i: &Input) -> Go {
         g.song = "title"; let any = g.saves.iter().any(|s| s.is_some());
         if self.mode == 0 { if !self.seen { self.seen = true; if !any { self.c.i = 1; } }
-            if let Pick::Ok(k) = self.c.step(g, i, 5, 5) { match k { 0 | 3 if !any => g.se("no"), 0 | 1 | 3 => { g.se("ok"); self.mode = [1, 2, 0, 3][k]; self.c = Cur::default(); } 2 => { g.se("ok"); return Go::Push(Box::new(menu::Opt::default())); } _ => g.out.push(Out::Quit) } } return Go::Stay; }
+            if let Pick::Ok(k) = self.c.step(g, i, if g.web { 4 } else { 5 }, 5) { match k { 0 | 3 if !any => g.se("no"), 0 | 1 | 3 => { g.se("ok"); self.mode = [1, 2, 0, 3][k]; self.c = Cur::default(); } 2 => { g.se("ok"); return Go::Push(Box::new(menu::Opt::default())); } _ => g.out.push(Out::Quit) } } return Go::Stay; }
         match self.c.step(g, i, 3, 3) {
             Pick::Back => { let m = self.mode; self.mode = 0; self.c.i = [0, 0, 1, 3][m as usize]; }
             Pick::Ok(s) => { let some = g.saves[s].clone(); match (self.mode, some) {
@@ -20,7 +20,7 @@ impl Scene for Title {
     }
     fn draw(&self, g: &G, f: &mut Frame) {
         f.pic("title", 0, 0, true); 
-        if self.mode == 0 { let v: Vec<Row> = TM.iter().enumerate().map(|(k, s)| Row::new(*s).off(matches!(k, 0 | 3) && !g.saves.iter().any(|s| s.is_some()))).collect(); f.win(246, 286, 148, 106); list(f, g, 256, 295, 128, 5, &v, &self.c, true); f.text_o(8, 380, "Zキー:もどる  Xキー:決定", 4); }
+        if self.mode == 0 { let n = if g.web { 4 } else { 5 }; let v: Vec<Row> = TM[..n].iter().enumerate().map(|(k, s)| Row::new(*s).off(matches!(k, 0 | 3) && !g.saves.iter().any(|s| s.is_some()))).collect(); f.win(246, 286, 148, 16 + 18 * n as i32); list(f, g, 256, 295, 128, 5, &v, &self.c, true); f.text_o(8, 380, "Zキー:もどる  Xキー:決定", 4); }
         else { f.win(150, 268, 340, 124); f.title(166, 260, ["", "どの記録で続けますか", "どこに記録しますか", "どの記録を消しますか"][self.mode as usize]); for k in 0..3 { let y = 284 + k * 34; if self.c.i == k as usize { f.rect(162, y, 316, 32, 6); } match &g.saves[k as usize] { None => { f.text(174, y + 8, &format!("{}  ── 空き ──", k + 1), if self.c.i == k as usize { 4 } else { 2 }); } Some(p) => { f.text(174, y, &format!("{} {}", k + 1, p.name), 4); f.text_r(470, y, &format!("Lv{} {}級", p.lv, RANK[p.rank]), 8); f.text12(190, y + 18, &format!("{}日目  冒険{}回  {}G{}", p.day, p.dives, p.gold, if p.hard { "  いちどきり" } else { "" }), 4); } } } }
     }
 }

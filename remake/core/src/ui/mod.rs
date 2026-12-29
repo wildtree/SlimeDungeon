@@ -15,14 +15,14 @@ crate::bin_struct!(Options { speed: u8, bgm: u8, se: u8, full: bool, scale: u8 }
 impl Default for Options { fn default() -> Self { Options { speed: 1, bgm: 7, se: 8, full: false, scale: 2 } } }
 pub const OPT_SLOT: usize = 3;
 
-pub struct G { pub p: Player, pub rng: Rng, pub dive: Option<Dive>, pub out: Vec<Out>, pub song: &'static str, pub t: u32, pub opt: Options, pub slot: usize, pub saves: [Option<Player>; 3], pub fade: i32, pub tmp: usize }
+pub struct G { pub p: Player, pub rng: Rng, pub dive: Option<Dive>, pub out: Vec<Out>, pub song: &'static str, pub t: u32, pub opt: Options, pub slot: usize, pub saves: [Option<Player>; 3], pub fade: i32, pub tmp: usize, /** 画面のパッドで遊ぶ機種(窓の設定を出さない) */ pub touch: bool, /** ブラウザの中で動く(窓の設定と「おわる」を出さない) */ pub web: bool }
 impl G {
     pub fn se(&mut self, s: &'static str) { self.out.push(Out::Se(s)); }
     pub fn save(&mut self) { self.p.seed = self.rng.0; let d = save::encode(&self.p); self.out.push(Out::Save(self.slot, d)); self.saves[self.slot] = Some(self.p.clone()); }
     pub fn save_opt(&mut self) { let d = save::encode(&self.opt); self.out.push(Out::Save(OPT_SLOT, d)); }
 }
 pub enum Go { Stay, Pop, To(Box<dyn Scene>), Push(Box<dyn Scene>), Reset(Box<dyn Scene>) }
-pub trait Scene { fn tick(&mut self, g: &mut G, i: &Input) -> Go; fn draw(&self, g: &G, f: &mut Frame); fn overlay(&self) -> bool { false } }
+pub trait Scene: Send { fn tick(&mut self, g: &mut G, i: &Input) -> Go; fn draw(&self, g: &G, f: &mut Frame); fn overlay(&self) -> bool { false } }
 
 pub struct Game { pub g: G, stack: Vec<Box<dyn Scene>>, last: Keys, rep: [i32; 4] }
 impl Game {
@@ -30,7 +30,7 @@ impl Game {
     pub fn new(seed: u32, saves: [Option<Vec<u8>>; 4]) -> Self {
         let mut it = saves.into_iter(); let mut rd = || it.next().flatten().and_then(|b| save::decode::<Player>(&b)); let s = [rd(), rd(), rd()];
         let opt = it.next().flatten().and_then(|b| save::decode::<Options>(&b)).unwrap_or_default();
-        let g = G { p: Player::new("？", false, false, 1), rng: Rng::new(seed), dive: None, out: vec![], song: "title", t: 0, opt, slot: 0, saves: s, fade: 12, tmp: 0 };
+        let g = G { p: Player::new("？", false, false, 1), rng: Rng::new(seed), dive: None, out: vec![], song: "title", t: 0, opt, slot: 0, saves: s, fade: 12, tmp: 0, touch: false, web: false };
         Game { g, stack: vec![Box::new(misc::Title::new())], last: Keys::default(), rep: [0; 4] }
     }
     /// 1/60秒ごとに呼ぶ

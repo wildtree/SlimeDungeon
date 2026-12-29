@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>スライムダンジョン</title>
+<meta name="description" content="町と一画面ダンジョンを行き来して、ゆるく依頼をこなすゲーム。出てくるのはスライムだけ">
+<meta name="theme-color" content="#07080F">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="スライム">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/slimedungeon-32.png">
+<link rel="apple-touch-icon" href="icons/slimedungeon-192.png">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #07080F; }
+  body { position: fixed; inset: 0; overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  #screen { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; }
+  /* 切り欠きなどを避ける幅を測るだけの、見えない箱 */
+  #safe { position: absolute; visibility: hidden; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  #note { position: absolute; left: 50%; top: calc(12px + env(safe-area-inset-top)); transform: translateX(-50%); width: max-content; max-width: calc(100vw - 24px); box-sizing: border-box;
+          display: flex; gap: 10px; align-items: center; flex-wrap: wrap; justify-content: center; padding: 10px 14px; border: 2px solid #4FD2FF; border-radius: 8px;
+          background: #161A2C; color: #fff; font: 14px/1.5 system-ui, sans-serif; }
+  #note[hidden] { display: none; }
+  #note button { font: inherit; padding: 6px 14px; border-radius: 6px; border: 1px solid #4FD2FF; background: #4FD2FF; color: #101620; cursor: pointer; }
+  #note button + button { background: transparent; color: #4FD2FF; }
+  #loading[hidden] { display: none; }
+  #loading:not([hidden]) { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 16px; text-align: center; color: #D8E0F4; font: 16px/1.6 system-ui, sans-serif; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="screen" tabindex="0"></canvas>
+<div id="safe"></div>
+<div id="loading" role="status">読み込んでいます…</div>
+<div id="note" role="status" hidden></div>
+<noscript>JavaScriptを有効にしてください</noscript>
+<script src="pad.js"></script>
+<script src="main.js"></script>
+</body>
+</html>

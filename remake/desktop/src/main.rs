@@ -48,6 +48,8 @@ impl ApplicationHandler for App {
         if self.win.is_some() { return; } let o = &mut self.game.g.opt;
         if let Some(m) = el.primary_monitor().or_else(|| el.available_monitors().next()) { let s = m.size(); while o.scale > 1 && (W as u32 * o.scale as u32 > s.width || H as u32 * o.scale as u32 + 80 > s.height) { o.scale -= 1; } }
         self.applied = (o.full, o.scale); let a = Window::default_attributes().with_title("スライムダンジョン").with_window_icon(icon()).with_inner_size(PhysicalSize::new(W as u32 * o.scale as u32, H as u32 * o.scale as u32)).with_min_inner_size(PhysicalSize::new(W as u32 / 2, H as u32 / 2)).with_fullscreen(o.full.then_some(Fullscreen::Borderless(None)));
+        // 窓とアプリの登録(slimedungeon.desktop)を結びつける名前。これがないとタスクバーの絵が出ない
+        #[cfg(target_os = "linux")] let a = winit::platform::wayland::WindowAttributesExtWayland::with_name(a, "slimedungeon", "slimedungeon");
         let made = el.create_window(a).map_err(|e| e.to_string()).and_then(|w| { let w = Rc::new(w); let c = softbuffer::Context::new(w.clone()).map_err(|e| e.to_string())?; let s = Surf::new(&c, w.clone()).map_err(|e| e.to_string())?; Ok((w, s)) });
         match made { Ok(w) => { w.0.set_cursor_visible(!self.applied.0); self.win = Some(w); self.next = Instant::now(); } Err(e) => { eprintln!("窓を開けません: {e}"); el.exit(); } }
     }
@@ -64,4 +66,7 @@ impl ApplicationHandler for App {
         let now = Instant::now(); let mut n = 0; while self.next <= now { self.next += TICK; n += 1; if n <= 4 { self.tick(el); } else { self.next = now + TICK; } } if n > 0 { self.paint(); } el.set_control_flow(ControlFlow::WaitUntil(self.next));
     }
 }
+/// 窓枠を描く部品が使う acosf は、新しいglibcで作ると「glibc 2.43以上」を求めてしまう。
+/// 自前で用意しておけば、作った場所より古いLinux(glibc 2.39〜。Ubuntu 24.04など)でも動く。
+#[cfg(all(target_os = "linux", target_env = "gnu"))] #[no_mangle] pub extern "C" fn acosf(x: f32) -> f32 { (x as f64).acos() as f32 }
 fn main() { match EventLoop::new() { Ok(l) => { let mut a = App::new(); if let Err(e) = l.run_app(&mut a) { eprintln!("{e}"); std::process::exit(1); } } Err(e) => { eprintln!("画面を用意できません: {e}"); std::process::exit(1); } } }

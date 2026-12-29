@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["core", "desktop", "devtools"]
+members = ["core", "desktop", "devtools", "android", "web"]
 default-members = ["desktop"]
 
 [profile.dev]
