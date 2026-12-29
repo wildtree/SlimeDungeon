@@ -27,6 +27,8 @@ impl Quest {
             Q_LOST => "「ちょっと見てくる」と言ったきり戻りません。", Q_CHEST => "中身はさしあげます。数だけ知りたいのです。", _ => "いつもと違う子がいたら、記録してください。",
         }
     }
+    /// 迷子のいる階。ぬしの階には置けないので、その手前まで(前の版で最下層になっていた依頼もここで直る)
+    pub fn lost_floor(&self) -> i32 { (self.a as i32).min(DUNGEON[self.d].floors - 1) }
     pub fn deliver(&self) -> bool { matches!(self.kind, Q_GOO..=Q_CORE) }
     pub fn have(&self, p: &Player) -> i32 { match self.kind { Q_GOO => p.goo, Q_HERB => p.herb[self.a], Q_ORE => p.ore[self.a], Q_CORE => p.cores[self.a][0] as i32, _ => self.prog } }
     pub fn done(&self, p: &Player) -> bool { self.have(p) >= self.n }
@@ -51,7 +53,7 @@ pub fn make(p: &Player, r: &mut Rng) -> Quest {
     let (a, n, mul) = match kind {
         Q_HUNT => { let n = if common { r.range(4, 8) } else { r.range(2, 4) }; (sp, n, 100) } Q_ANY => (0, r.range(6, 12) + di, 90),
         Q_GOO => (0, r.range(5, 9) + di * 2, 90), Q_HERB => (r.below(3) as usize, r.range(3, 6) + di / 2, 90), Q_ORE => (d.min(6), r.range(1, 2), 190), Q_CORE => (if sp < N_CORES { sp } else { 0 }, if common { 2 } else { 1 }, 140),
-        Q_FLOOR => (r.range((fl + 1) / 2, fl).max(2) as usize, 1, 100), Q_BOSS => (0, 1, 170), Q_LOST => (r.range(1, fl.min(4)) as usize, 1, 130), Q_CHEST => (0, r.range(3, 6), 90), _ => (0, r.range(1, 3), 140),
+        Q_FLOOR => (r.range((fl + 1) / 2, fl).max(2) as usize, 1, 100), Q_BOSS => (0, 1, 170), Q_LOST => (r.range(1, (fl - 1).min(4)) as usize, 1, 130), Q_CHEST => (0, r.range(3, 6), 90), _ => (0, r.range(1, 3), 140),
     };
     let base = 40 + dg.lv * 16 + dg.lv * dg.lv * 3 / 2;
     let gold = base * mul / 100 * (90 + r.below(30)) / 100 * (100 + 5 * (p.town[GUILD] as i32 - 1)) / 100;

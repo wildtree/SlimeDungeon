@@ -106,7 +106,7 @@ impl Dive {
         for _ in 0..r.range(1, 3) + if self.omen == 7 { 5 } else { 0 } { if let Some((x, y)) = take(r, 2) { let k = r.weighted(&[50, 25, 25]) as u8; self.objs.push((x, y, Obj::Herb(k))); } }
         if r.pct(22) { if let Some((x, y)) = take(r, 4) { self.objs.push((x, y, Obj::Fountain)); } }
         if r.pct(14) { if let Some((x, y)) = take(r, 4) { self.objs.push((x, y, Obj::Stone)); } }
-        if p.quests.iter().any(|q| q.taken && q.kind == quest::Q_LOST && q.d == self.d && q.prog == 0 && q.a as i32 == self.floor) { if let Some((x, y)) = take(r, 7) { self.objs.push((x, y, Obj::Lost)); } }
+        if p.quests.iter().any(|q| q.taken && q.kind == quest::Q_LOST && q.d == self.d && q.prog == 0 && q.lost_floor() == self.floor) { if let Some((x, y)) = take(r, 7) { self.objs.push((x, y, Obj::Lost)); } }
         let foes = r.range(4, 6) + (self.lv() > 15) as i32 + if self.omen == 2 { 3 } else { 0 };
         for _ in 0..foes { if let Some((x, y)) = take(r, 5) { let f = self.roll_foe(x, y, r); self.foes.push(f); } }
         if dg.hazard != HZ_NONE {   // 仕掛け床はかたまりで置く

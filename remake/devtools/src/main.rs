@@ -25,4 +25,12 @@ mod tests {
     }
     #[test] fn 核は出し入れしても減らない() { let mut p = Player::new("a", false, false, 1); let n = |p: &Player| p.cores.iter().flatten().map(|x| *x as i32).sum::<i32>() + p.equip.iter().flatten().flat_map(|g| g.cores.iter().flatten()).count() as i32; p.add_core(3, 1); p.add_core(3, 1); p.gold = 999; let a = n(&p); town::fuse(&mut p, 3, 1).unwrap(); assert_eq!(n(&p), a - 1); assert_eq!(p.cores[3], [0, 1, 0, 0, 0]); let mut g = Gear::new(CHARM, 7); g.cores[0] = Some((3, 2)); p.cores[3][1] = 0; p.bag.push(g); town::melt(&mut p, 0).unwrap(); assert_eq!(p.cores[3][1], 1); }
     #[test] fn 五十まで上がれて特性は重ならない() { let mut p = Player::new("a", false, false, 1); let mut r = Rng::new(1); p.drops = 9_999_999; p.absorb(); assert_eq!(p.pending_lv, 49); while p.pending_lv > 0 { let c = p.level_choices(&mut r); assert_eq!(c.len(), 3); p.level_up(c[0]); } assert_eq!(p.lv, 50); let mut q = p.perks.clone(); q.sort(); q.dedup(); assert_eq!(q.len(), 10); }
+    #[test] fn 迷子はかならずどこかの階にいる() {
+        let mut r = Rng::new(7); for d in 0..N_DUNGEONS { for a in 1..=DUNGEON[d].floors.min(8) as usize { for k in 0..100 {
+            let mut p = Player::new("a", false, false, k + 1); let mut q = quest::make(&p, &mut r); (q.kind, q.d, q.a, q.n, q.taken) = (quest::Q_LOST, d, a, 1, true); p.quests = vec![q];
+            let mut v = Dive::new(d, &mut p, &mut r); let mut found = 0;
+            for f in 1..=DUNGEON[d].floors.min(8) { v.enter(f, &mut p, &mut r); let t = v.route(v.x, v.y); for o in v.objs.iter().filter(|o| o.2 == Obj::Lost) { assert!(t[(o.1 * N + o.0) as usize] > 0); found += 1; } }
+            assert_eq!(found, 1, "{} 指定{}階", DUNGEON[d].name, a);
+        } } }
+    }
 }
