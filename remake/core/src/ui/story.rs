@@ -52,11 +52,20 @@ impl Scene for Board {
         list(f, g, 12, 32, 246, 15, &v, &self.c, true); let mut y = 316; if g.can_open { y = para12(f, 16, y, 40, "ファイルを窓に落としても追加できます。", 2); } if !g.bad.is_empty() { para12(f, 16, y + 2, 40, &format!("読めないファイル {}個: {}", g.bad.len(), g.bad[0]), 6); }
         f.win(274, 4, 362, 392); let x = 290; let Some(e) = g.lib.get(self.c.i) else { para(f, x, 24, 41, if self.c.i == n && g.can_pick { "もらったシナリオのファイル(.slsc)をえらんで、この掲示板に加えます。" } else { "シナリオのファイルを入れておく場所をひらきます。ここに置けば、もどってきたときに読みこみます。" }, 4); return };
         let s = &e.s; let m = medal(p, &s.id); badge(f, 572, 16, 1, &s.badge, m.map_or(0, |m| m.grade), g.t); f.text(x, 18, &s.title, 8); f.text12(x, 40, &format!("作者 {}  版{}", s.author, s.ver), 2); f.text(x, 58, &format!("難易度 {}", stars(s.stars)), 4); f.text(x, 78, &format!("推奨ランク {}級   目安 {}日", RANK[s.rec], s.par), if p.rank < s.rec { 6 } else { 4 });
-        f.rect(x, 100, 330, 1, 2); f.title(x, 106, "ゴール"); let q = &s.steps[s.goal()]; f.text(x + 72, 107, &q.name, 8); let mut y = para(f, x, 130, 41, &q.goal_text(), 4); y = para12(f, x, y + 2, 54, &q.text, 2) + 6;
-        f.title(x, y, "発動の条件"); y += 22; let mut need_row = |s: String, ok: bool| { f.text12(x + 2, y, if ok { "済" } else { "未" }, if ok { 10 } else { 6 }); f.text12(x + 24, y, &s, if ok { 4 } else { 2 }); y += 15; };
-        need_row(format!("{}級以上", RANK[MIN_RANK]), p.rank >= MIN_RANK); let gl = guild_lv(s.stars); need_row(format!("ギルドのLv{}以上(いま Lv{})", gl, p.town[GUILD]), p.town[GUILD] >= gl); for c in &s.needs { if c.of.len() == 1 && (c.of[0].kind == C_RANK && c.of[0].a <= MIN_RANK as i32 || c.of[0].kind == C_TOWN && c.of[0].a == GUILD as i32 && c.of[0].b <= gl as i32) { continue; } let t: Vec<String> = c.of.iter().map(|c| {
-            // まだ見ていない結末の名前は伏せる。長いものは枠に合わせて切る
-            let mut t = if c.kind == C_ENDING && !met(p, None, c) { format!("「{}」で、ある結末を見る", c.ending().1) } else { s.cond_text(c) }; if tw(&t) > 48 * 8 { while tw(&t) > 46 * 8 { t.pop(); } t.push('…'); } t }).collect(); let ok = need(p, None, c); if c.n as usize == c.of.len() { for (a, b) in c.of.iter().zip(t) { need_row(b, met(p, None, a)); } } else { need_row(format!("次のうち{}つ", c.n), ok); for (a, b) in c.of.iter().zip(t) { need_row(format!("  {}", b), met(p, None, a)); } } }
+        f.rect(x, 100, 330, 1, 2); f.title(x, 106, "ゴール"); let q = &s.steps[s.goal()]; f.text(x + 72, 107, &q.name, 8); let y = para(f, x, 130, 41, &q.goal_text(), 4) + 2;
+        // 条件の行: (文, 済んだか, 数えるか, その条件ぜんたいが済んだか)
+        let gl = guild_lv(s.stars); let mut rows: Vec<(String, bool, usize, bool)> = [(format!("{}級以上", RANK[MIN_RANK]), p.rank >= MIN_RANK), (format!("ギルドのLv{}以上(いま Lv{})", gl, p.town[GUILD]), p.town[GUILD] >= gl)].into_iter().map(|(t, ok)| (t, ok, 1, ok)).collect();
+        for c in &s.needs { if c.of.len() == 1 && (c.of[0].kind == C_RANK && c.of[0].a <= MIN_RANK as i32 || c.of[0].kind == C_TOWN && c.of[0].a == GUILD as i32 && c.of[0].b <= gl as i32) { continue; }
+            let ok = need(p, None, c); let part = c.n as usize != c.of.len(); if part { rows.push((format!("次のうち{}つ", c.n), ok, 0, ok)); }
+            for c in &c.of {
+                // まだ見ていない結末の名前は伏せる。長いものは枠に合わせて切る
+                let mut t = if c.kind == C_ENDING && !met(p, None, c) { format!("「{}」で、ある結末を見る", c.ending().1) } else { s.cond_text(c) }; if tw(&t) > 48 * 8 { while tw(&t) > 46 * 8 { t.pop(); } t.push('…'); }
+                rows.push((if part { format!("  {}", t) } else { t }, met(p, None, c), 1, ok)); } }
+        // 条件が入りきらないときは、まずゴールの文を2行までにし、それでも余れば「ほか◯件」にまとめる
+        let mut text = wrap(&q.text, 54); let room = |l: usize| ((300 - y - l as i32 * 14) / 15).max(1) as usize; if rows.len() > room(text.len()) && text.len() > 2 { text.truncate(2); text[1].push('…'); }
+        let n = room(text.len()); if rows.len() > n { let rest = rows.split_off(n - 1); let ok = rest.iter().all(|r| r.3); rows.push((format!("ほか{}件", rest.iter().map(|r| r.2).sum::<usize>()), ok, 0, ok)); }
+        let mut y = y; for l in &text { f.text12(x, y, l.trim_start(), 2); y += 14; } y += 6; f.title(x, y, "発動の条件"); y += 22;
+        for (t, ok, ..) in &rows { f.text12(x + 2, y, if *ok { "済" } else { "未" }, if *ok { 10 } else { 6 }); f.text12(x + 24, y, t, if *ok { 4 } else { 2 }); y += 15; }
         f.rect(x, 330, 330, 1, 2); f.text12(x, 338, &format!("勲章の称号 「{}」 {}", s.award.name, s.award.text()), 7); match m { Some(m) => { f.text12(x, 354, &format!("{}章  クリア{}回  最短{}日  結末 {}/{}", GRADE[m.grade as usize], m.times, m.best, m.ends.len(), m.all_ends), 8); } None => { f.text12(x, 354, "まだ クリアしていません", 2); } } f.text12(x, 374, if e.preset { "X:挑む  Z:もどる" } else { "X:挑む  Z:もどる  A:取りのぞく" }, 2);
     }
 }

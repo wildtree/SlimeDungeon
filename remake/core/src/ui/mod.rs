@@ -73,7 +73,7 @@ pub enum Pick { None, Ok(usize), Back }
 impl Cur {
     pub fn step(&mut self, g: &mut G, i: &Input, n: usize, rows: usize) -> Pick {
         if n > 0 { self.i = self.i.min(n - 1); let o = self.i; if i.on.up { self.i = if self.i == 0 { n - 1 } else { self.i - 1 }; } if i.on.down { self.i = (self.i + 1) % n; } if n > rows { if i.on.left { self.i = self.i.saturating_sub(rows); } if i.on.right { self.i = (self.i + rows).min(n - 1); } } if o != self.i { g.se("cursor"); } }
-        self.top = self.top.min(self.i); if self.i >= self.top + rows { self.top = self.i + 1 - rows; } if n <= rows { self.top = 0; }
+        self.top = self.top.min(self.i); if self.i >= self.top + rows { self.top = self.i + 1 - rows; } self.top = self.top.min(n.saturating_sub(rows));
         if i.on.cancel { g.se("cancel"); return Pick::Back; } if i.on.ok && n > 0 { return Pick::Ok(self.i); } Pick::None
     }
 }
@@ -82,12 +82,13 @@ pub struct Row { pub text: String, pub right: String, pub icon: &'static str, pu
 impl Row { pub fn new(t: impl Into<String>) -> Self { Row { text: t.into(), ..Default::default() } } pub fn r(mut self, s: impl Into<String>) -> Self { self.right = s.into(); self } pub fn icon(mut self, s: &'static str) -> Self { self.icon = s; self } pub fn off(mut self, b: bool) -> Self { self.off = b; self } pub fn mark(mut self, b: bool) -> Self { self.mark = b; self } }
 pub const RH: i32 = 18;
 pub fn list(f: &mut Frame, g: &G, x: i32, y: i32, w: i32, rows: usize, v: &[Row], c: &Cur, active: bool) {
-    for (k, r) in v.iter().enumerate().skip(c.top).take(rows) {
-        let yy = y + (k - c.top) as i32 * RH; if k == c.i { f.rect(x, yy, w, RH - 1, if active { 6 } else { 2 }); if active && g.t / 16 % 2 == 0 { f.frame(x, yy, w, RH - 1, 8); } }
+    let top = c.top.min(v.len().saturating_sub(rows));      // 行が減ったばかりでも、下を空けない
+    for (k, r) in v.iter().enumerate().skip(top).take(rows) {
+        let yy = y + (k - top) as i32 * RH; if k == c.i.min(v.len() - 1) { f.rect(x, yy, w, RH - 1, if active { 6 } else { 2 }); if active && g.t / 16 % 2 == 0 { f.frame(x, yy, w, RH - 1, 8); } }
         let mut tx = x + 5; if !r.icon.is_empty() { f.spr(r.icon, tx, yy); tx += 19; } let col = if r.off { if k == c.i { 1 } else { 2 } } else if r.mark { 8 } else { 4 };
         if tx + tw(&r.text) + tw(&r.right) > x + w - 6 { f.text12(tx, yy + 2, &r.text, col); let rw = tw12(&r.right); f.text12(x + w - 5 - rw, yy + 2, &r.right, col); } else { f.text(tx, yy, &r.text, col); f.text_r(x + w - 5, yy, &r.right, col); }
     }
-    if v.len() > rows { let h = rows as i32 * RH; f.rect(x + w + 1, y, 3, h, 0); let bh = (h * rows as i32 / v.len() as i32).max(8); f.rect(x + w + 1, y + (h - bh) * c.top as i32 / (v.len() - rows).max(1) as i32, 3, bh, 8); }
+    if v.len() > rows { let h = rows as i32 * RH; f.rect(x + w + 1, y, 3, h, 0); let bh = (h * rows as i32 / v.len() as i32).max(8); f.rect(x + w + 1, y + (h - bh) * top as i32 / (v.len() - rows).max(1) as i32, 3, bh, 8); }
 }
 pub fn para(f: &mut Frame, x: i32, y: i32, cols: i32, s: &str, c: u8) -> i32 { let mut y = y; for l in wrap(s, cols) { f.text(x, y, l.trim_start(), c); y += 18; } y }
 pub fn para12(f: &mut Frame, x: i32, y: i32, cols: i32, s: &str, c: u8) -> i32 { let mut y = y; for l in wrap(s, cols) { f.text12(x, y, l.trim_start(), c); y += 14; } y }

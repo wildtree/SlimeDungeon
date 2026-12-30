@@ -21,11 +21,11 @@ int modal(const char *q, const char *a, const char *b, int at) {
 
 int cur_step(Cur *c, int n, int rows) {
     if (n > 0) { int o; if (c->i > n - 1) c->i = n - 1; o = c->i; if (ON(K_UP)) c->i = c->i ? c->i - 1 : n - 1; if (ON(K_DOWN)) c->i = (c->i + 1) % n; if (n > rows) { if (ON(K_LEFT)) c->i = MAX(c->i - rows, 0); if (ON(K_RIGHT)) c->i = MIN(c->i + rows, n - 1); } if (o != c->i) se(E_cursor); }
-    if (c->top > c->i) c->top = c->i; if (c->i >= c->top + rows) c->top = c->i + 1 - rows; if (n <= rows) c->top = 0; if (ON(K_CANCEL)) { se(E_cancel); return BACK; } return ON(K_OK) && n > 0 ? c->i : NOPE; }
+    if (c->top > c->i) c->top = c->i; if (c->i >= c->top + rows) c->top = c->i + 1 - rows; if (c->top > MAX(n - rows, 0)) c->top = MAX(n - rows, 0); if (ON(K_CANCEL)) { se(E_cancel); return BACK; } return ON(K_OK) && n > 0 ? c->i : NOPE; }
 void list(int x, int y, int w, int rows, int n, RowFn f, void *me, const Cur *c, int act) {
-    int k; for (k = c->top; k < n && k < c->top + rows; k++) { Row r; int yy = y + (k - c->top) * RH, tx = x + 5, col; r.text = r.right = ""; r.icon = -1; r.off = r.mark = 0; f(me, k, &r); if (k == c->i) { d_rect(x, yy, w, RH - 1, act ? 6 : 2); if (act && BLINK(16)) d_frame(x, yy, w, RH - 1, 8); }
-        if (r.icon >= 0) d_spr(r.icon, tx, yy), tx += 19; col = r.off ? (k == c->i ? 1 : 2) : r.mark ? 8 : 4; if (tx + tw(r.text) + tw(r.right) > x + w - 6) d_text12(tx, yy + 2, r.text, col), d_text12(x + w - 5 - tw12(r.right), yy + 2, r.right, col); else d_text(tx, yy, r.text, col), d_textr(x + w - 5, yy, r.right, col); }
-    if (n > rows) { int h = rows * RH, bh = MAX(h * rows / n, 8); d_rect(x + w + 1, y, 3, h, 0); d_rect(x + w + 1, y + (h - bh) * c->top / MAX(n - rows, 1), 3, bh, 8); } }
+    int k, top = MIN(c->top, MAX(n - rows, 0)), at = MIN(c->i, n - 1); for (k = top; k < n && k < top + rows; k++) { Row r; int yy = y + (k - top) * RH, tx = x + 5, col; r.text = r.right = ""; r.icon = -1; r.off = r.mark = 0; f(me, k, &r); if (k == at) { d_rect(x, yy, w, RH - 1, act ? 6 : 2); if (act && BLINK(16)) d_frame(x, yy, w, RH - 1, 8); }
+        if (r.icon >= 0) d_spr(r.icon, tx, yy), tx += 19; col = r.off ? (k == at ? 1 : 2) : r.mark ? 8 : 4; if (tx + tw(r.text) + tw(r.right) > x + w - 6) d_text12(tx, yy + 2, r.text, col), d_text12(x + w - 5 - tw12(r.right), yy + 2, r.right, col); else d_text(tx, yy, r.text, col), d_textr(x + w - 5, yy, r.right, col); }
+    if (n > rows) { int h = rows * RH, bh = MAX(h * rows / n, 8); d_rect(x + w + 1, y, 3, h, 0); d_rect(x + w + 1, y + (h - bh) * top / MAX(n - rows, 1), 3, bh, 8); } }
 
 /* ---- 送りつきの文章窓 */
 static int msg_tick(Scene *s) { Msg *m = (Msg *)s; m->t++; if (YES && m->t > 8) { se(E_cursor); m->i++; m->t = 0; if (m->i >= m->n) return m->then ? g_to(m->then) : POP; } return STAY; }

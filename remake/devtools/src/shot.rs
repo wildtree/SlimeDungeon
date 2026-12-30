@@ -89,3 +89,22 @@ pub fn monkey(n: u32) {
     let mut r = open(&v); r.run("uxxx"); let mut dv = Dive::new(0, &mut r.g.g.p, &mut r.g.g.rng); let (d, x, y) = [('r', 1, 0), ('l', -1, 0), ('d', 0, 1), ('u', 0, -1)].into_iter().map(|(c, a, b)| (c, dv.x + a, dv.y + b)).find(|(_, a, b)| dv.tile(*a, *b) != WALL).unwrap(); dv.foes.clear(); dv.foes.push(Foe { x, y, ox: x, oy: y, sp: GREEN, var: 0, awake: true, boss: false, mates: vec![], duel: None }); r.g.g.dive = Some(dv);
     r.run(&format!("{d}..........")); r.run("dddx"); for k in 0..n { assert!(lit(&mut r, 412, 264, 212, 90), "道具 {k}"); r.run("d"); }
 }
+/// いちばん下から売りつづけても、一覧の下が空かない
+#[cfg(test)]
+#[test] fn 行が減った一覧は上に詰まる() {
+    let mut v = veteran(); v.bag.clear(); v.items = [0; N_ITEMS]; v.goo = 0; v.gem = 0; v.bag_size = 20; for k in 0..20 { v.bag.push(Gear::new(SWORD, k % 5 + 1)); }
+    let mut r = R { g: Game::new(1, [Some(save::encode(&v)), None, None, None]), f: Frame::new(), dir: String::new() }; r.run("..xx."); r.run("dxddx"); r.run("u"); let mut last = 0;
+    while r.g.g.p.bag.len() > 1 { r.g.draw(&mut r.f); let n = r.g.g.p.bag.len(); if n == last { r.run("x"); continue; } last = n;
+        let shown = (0..11).filter(|k| (90 + k * 18..107 + k * 18).any(|y| (412..620).any(|x| r.f.px[y * W as usize + x] == 4))).count(); assert_eq!(shown, n.min(11), "残り{n}"); r.run("x."); }
+}
+/// 条件や文が多いシナリオでも、掲示板の下の段に重ならない
+#[cfg(test)]
+#[test] fn 掲示板の条件は枠からはみ出さない() {
+    use slime_core::scenario::*; let c = |kind, a, b| Cond { kind, a, b, s: String::new(), t: String::new() }; let one = |x| Need { n: 1, of: vec![x] };
+    let many = vec![one(c(C_LV, 20, 0)), one(c(C_BOSS, 1, 0)), Need { n: 2, of: (1..9).map(|k| c(C_QUESTS, k * 40, 0)).collect() }, one(c(C_ABYSS, 5, 0)), one(c(C_CLEARS, 1, 0))];
+    for (lines, n) in [(1, 5), (6, 0), (6, 1), (6, 2), (6, 5), (3, 3), (1, 3)] {
+        let mut v = veteran(); v.town[0] = 5; let mut g = Game::new(1, [Some(save::encode(&v)), None, None, None]); g.scenarios(vec![]); let mut r = R { g, f: Frame::new(), dir: String::new() };
+        r.run("..xx.xx"); r.run("zzz"); r.run("uuuuuuuuuuuu.."); r.run("xddddx"); let s = &mut r.g.g.lib[0].s; let k = s.goal(); s.steps[k].text = "あ".repeat(20 * lines); s.needs = many[..n].to_vec(); check(s).unwrap(); r.run("."); r.g.draw(&mut r.f);
+        let px = |x: usize, y: usize| r.f.px[y * W as usize + x]; assert_eq!(px(400, 330), 2, "掲示板を開けていない"); let bg = px(288, 329); for y in 325..330 { for x in 290..620 { assert_eq!(px(x, y), bg, "{lines}行 条件{n} ({x},{y})"); } }
+    }
+}
