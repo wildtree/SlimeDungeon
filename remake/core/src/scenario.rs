@@ -5,6 +5,8 @@ use alloc::{format, string::{String, ToString}, vec, vec::Vec};
 
 /// 挑めるのはC級から
 pub const MIN_RANK: usize = 5;
+/// 難易度ごとに要るギルドのLv。ギルドを支援するほど、難しいシナリオが回ってくる
+pub fn guild_lv(stars: u8) -> u8 { [2, 2, 2, 3, 4, 5][(stars as usize).min(5)] }
 pub const EXT: &str = "slsc";
 pub const MAX_FILE: usize = 60_000;
 
@@ -166,7 +168,7 @@ pub fn met(p: &Player, run: Option<&Run>, c: &Cond) -> bool { match c.kind {
     C_CLEARED => p.ex.0.medals.iter().any(|m| m.id == c.s), C_CLEARS => p.ex.0.medals.len() as i32 >= c.a, C_DAY => p.day >= c.a, C_STEP => run.is_some_and(|r| r.done[c.a as usize]), _ => run.is_some_and(|r| r.done[c.a as usize] && r.choice[c.a as usize] as i32 == c.b + 1) } }
 pub fn need(p: &Player, run: Option<&Run>, n: &Need) -> bool { n.of.iter().filter(|c| met(p, run, c)).count() >= n.n as usize }
 /// いま挑めるか
-pub fn can_start(p: &Player, s: &Scenario) -> bool { p.rank >= MIN_RANK && s.needs.iter().all(|n| need(p, None, n)) }
+pub fn can_start(p: &Player, s: &Scenario) -> bool { p.rank >= MIN_RANK && p.town[GUILD] >= guild_lv(s.stars) && s.needs.iter().all(|n| need(p, None, n)) }
 pub fn medal<'a>(p: &'a Player, id: &str) -> Option<&'a Medal> { p.ex.0.medals.iter().find(|m| m.id == id) }
 
 /// 依頼の見え方
@@ -225,6 +227,8 @@ pub fn take_news(p: &mut Player) -> Vec<String> { if p.ex.0.run.is_some() { reve
 pub fn rumors(p: &Player) -> Vec<&str> { p.ex.0.run.as_ref().map_or(vec![], |r| (0..r.done.len()).filter(|i| !r.done[*i]).map(|i| r.s.0.steps[i].rumor.as_str()).filter(|s| !s.is_empty()).collect()) }
 /// 新しく貼り出されたシナリオの名前(一度だけ知らせる)
 pub fn posted(p: &mut Player, lib: &[Entry]) -> Vec<String> { let v: Vec<(String, String)> = lib.iter().filter(|e| !p.ex.0.told.contains(&e.s.id) && can_start(p, &e.s)).map(|e| (e.s.id.clone(), e.s.title.clone())).collect(); v.into_iter().map(|(i, t)| { p.ex.0.told.push(i); t }).collect() }
+/// ギルドに入ったときと、支援したとき。新しく挑めるようになったものを知らせる
+pub fn tell_posted(p: &mut Player, lib: &[Entry]) { let v = posted(p, lib); if !v.is_empty() { p.ex.0.news.push(format!("掲示板に シナリオが貼り出されている！\n{}", v.iter().take(6).map(|s| format!("「{}」", s)).collect::<Vec<_>>().join("\n"))); } }
 
 /// 結び。勲章をわたして片づける。戻り値は勲章の番号・見た結末(名前と文)・はじめてか・格が上がったか
 pub type Finish = (usize, (String, Vec<String>), bool, bool);

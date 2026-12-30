@@ -43,7 +43,7 @@ mod scenario_tests {
     use super::scn; use slime_core::{data::*, dungeon::*, player::*, rng::Rng, save, scenario::*, ui::*};
     fn all() -> Vec<Scenario> { PRESET.iter().map(|b| unpack(b).unwrap()).collect() }
     /// どのシナリオにも挑める人
-    fn hero() -> Player { let mut p = Player::new("a", false, false, 1); p.rank = 9; p.boss = [1; 9]; p.quest_done = 99; p.lv = 50; p.abyss = 30; p }
+    fn hero() -> Player { let mut p = Player::new("a", false, false, 1); p.town = [5; 5]; p.rank = 9; p.boss = [1; 9]; p.quest_done = 99; p.lv = 50; p.abyss = 30; p }
     fn medals(p: &mut Player, n: usize) { let s = &all()[0]; for i in 0..n { p.ex.0.medals.push(Medal { id: format!("x{i}"), title: "x".into(), stars: 1, badge: s.badge.clone(), award: s.award.clone(), grade: 1, day: 1, best: 1, times: 1, ends: vec![], all_ends: 1 }); } }
     /// いまできることを一つ進める。実際にその階を作り、置かれたものまで歩けることも見る
     fn act(p: &mut Player, r: &mut Rng, pick: &[usize], extras: bool) -> bool {
@@ -75,6 +75,8 @@ mod scenario_tests {
         for bad in ["../x", "A", "", "a/b", "con.txt"] { s.id = bad.into(); assert!(unpack(&pack(&s)).is_err()); }
     }
     #[test] fn 作り方の文書の例はそのまま通る() { let t = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../scenarios/README.md")).unwrap(); let t = t.replace("\r\n", "\n"); let e = t.split("```text\n").nth(1).unwrap().split("```").next().unwrap(); scn::compile(e).unwrap(); }
+    #[test] fn ギルドのLvが足りないと挑めない() { for s in all() { let mut p = hero(); medals(&mut p, 5); let n = guild_lv(s.stars); p.town = [5; 5]; p.town[0] = n - 1; assert!(!can_start(&p, &s), "{}", s.title); p.town = [1; 5]; p.town[0] = n; assert!(can_start(&p, &s), "{}", s.title); } }
+    #[test] fn ギルドを支援すると貼り出しを知らせる() { let e: Vec<Entry> = all().into_iter().map(|s| Entry { s, file: String::new(), preset: true }).collect(); let mut p = hero(); p.town[0] = 1; tell_posted(&mut p, &e); assert!(p.ex.0.news.is_empty()); p.gold = 9999; p.goo = 99; p.gem = 9; slime_core::town::invest(&mut p, 0).unwrap(); tell_posted(&mut p, &e); assert_eq!(p.ex.0.news.len(), 1); assert!(p.ex.0.news[0].contains("消えたプリン職人")); }
     #[test] fn 級が足りないと挑めない() { let mut p = hero(); medals(&mut p, 5); p.rank = 4; for s in all() { assert!(!can_start(&p, &s)); } p.rank = 5; assert!(can_start(&p, &all()[0])); }
     #[test] fn 二度目はお金だけ半分で格は上がる() { let s = all()[0].clone(); let mut r = Rng::new(2); let mut p = hero(); let pick = vec![0; s.steps.len()]; start(&mut p, &s); p.day += 99; while act(&mut p, &mut r, &pick, false) {} finish(&mut p).unwrap(); assert_eq!(p.ex.0.medals[0].grade, 1); let (gp, gold) = (p.gp, p.gold); start(&mut p, &s); while act(&mut p, &mut r, &pick, true) {} let (i, _, new, up) = finish(&mut p).unwrap(); assert!(!new && up); assert_eq!((p.ex.0.medals[i].grade, p.ex.0.medals[i].times, p.gp), (3, 2, gp)); let all: i32 = s.steps.iter().flat_map(|q| &q.reward).filter(|r| r.kind == R_GOLD).map(|r| r.n / 2).sum(); assert_eq!(p.gold - gold, all); }
     #[test] fn 行きどまりのシナリオは作れない() { let t = std::fs::read_to_string(&scn::presets()[2]).unwrap(); assert!(scn::compile(&t.replace("出現 = どれか(済 trap, 済 detour)", "出現 = 済 trap")).unwrap_err().contains("たどり着けません")); assert!(scn::compile(&t.replace("条件 = 級 B; クリア数 1", "条件 = クリア数 1")).unwrap_err().contains("入れない")); }

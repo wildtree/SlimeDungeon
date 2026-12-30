@@ -43,7 +43,7 @@ impl Game {
         let r = scenario::unpack(&b).and_then(|s| match self.g.lib.iter().find(|e| e.s.id == s.id) { Some(e) if e.preset => Err(format!("「{}」は、はじめから入っているシナリオです。", e.s.title)), Some(e) if e.s.ver > s.ver => Err(format!("「{}」は、もっと新しい版が入っています。", e.s.title)), _ => Ok(s) });
         let (ok, t) = match r { Ok(s) => { let t = format!("シナリオ「{}」を加えました！
 難易度{}  推奨{}級
-C級から、ギルドの「シナリオに挑む」で選べます。", s.title, s.stars, crate::data::RANK[s.rec]); let file = scenario::file_name(&s.id); self.g.added = Some(s.id.clone()); self.g.lib.retain(|e| { let old = e.s.id == s.id; if old && e.file != file { self.g.out.push(Out::DropScenario(e.file.clone())); } !old }); self.g.out.push(Out::KeepScenario(file.clone(), b)); self.g.lib.push(scenario::Entry { s, file, preset: false }); self.g.lib.sort_by(|a, b| (a.s.stars, a.s.rec, &a.s.title).cmp(&(b.s.stars, b.s.rec, &b.s.title))); (true, t) } Err(e) => (false, format!("シナリオを加えられませんでした。\n{}", e)) };
+C級で、ギルドがLv{}になると挑めます。", s.title, s.stars, crate::data::RANK[s.rec], scenario::guild_lv(s.stars)); let file = scenario::file_name(&s.id); self.g.added = Some(s.id.clone()); self.g.lib.retain(|e| { let old = e.s.id == s.id; if old && e.file != file { self.g.out.push(Out::DropScenario(e.file.clone())); } !old }); self.g.out.push(Out::KeepScenario(file.clone(), b)); self.g.lib.push(scenario::Entry { s, file, preset: false }); self.g.lib.sort_by(|a, b| (a.s.stars, a.s.rec, &a.s.title).cmp(&(b.s.stars, b.s.rec, &b.s.title))); (true, t) } Err(e) => (false, format!("シナリオを加えられませんでした。\n{}", e)) };
         self.g.se(if ok { "quest" } else { "no" }); self.stack.push(Msg::one(t)); ok
     }
     /// 1/60秒ごとに呼ぶ

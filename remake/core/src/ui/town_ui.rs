@@ -52,8 +52,8 @@ impl Town {
     fn act(&mut self, m: M, k: usize, g: &mut G) -> Go {
         let push = |s: &mut Self, g: &mut G, m: M| { g.se("ok"); s.say.clear(); s.st.push((m, Cur::default())); Go::Stay };
         match m {
-            M::Walk => { self.place = k; if k == GATE { push(self, g, M::Gate) } else { let r = push(self, g, M::Place); scenario::on_visit(&mut g.p, k); if k == GUILD { let v = scenario::posted(&mut g.p, &g.lib); if !v.is_empty() { g.p.ex.0.news.push(format!("掲示板に シナリオが貼り出されている！\n{}", v.iter().take(6).map(|s| format!("「{}」", s)).collect::<Vec<_>>().join("\n"))); } } r } }
-            M::Place => { if k == MENU[self.place].len() - 1 { let r = town::invest(&mut g.p, self.place); return self.result(g, r, "rank"); }
+            M::Walk => { self.place = k; if k == GATE { push(self, g, M::Gate) } else { let r = push(self, g, M::Place); scenario::on_visit(&mut g.p, k); if k == GUILD { scenario::tell_posted(&mut g.p, &g.lib); } r } }
+            M::Place => { if k == MENU[self.place].len() - 1 { let r = town::invest(&mut g.p, self.place); if r.is_ok() && self.place == GUILD { scenario::tell_posted(&mut g.p, &g.lib); } return self.result(g, r, "rank"); }
                 match (self.place, k) {
                     (GUILD, 0) => push(self, g, M::Quests), (GUILD, 1) => push(self, g, M::Report), (GUILD, 3) => push(self, g, M::Titles), (GUILD, 4) => { g.se("ok"); Go::Push(if g.p.ex.0.run.is_some() { Box::new(story::Story::new(true)) } else { Box::new(story::Board::new()) }) }
                     (GUILD, _) => if quest::rank_ready(&g.p) { g.p.rank += 1; g.se("rank"); let mut v = vec![format!("昇級おめでとうございます！ きょうから{}級冒険者です。", RANK[g.p.rank])]; for d in &DUNGEON { if d.rank == g.p.rank { v.push(format!("「{}」に入れるようになりました。\n{}", d.name, d.desc)); } } Go::Push(Msg::new(v)) } else { g.se("no"); Go::Stay },
