@@ -18,3 +18,6 @@ ALL = {n: icon(n, 1.0, None) if n <= 32 else icon(n, 0.78, 0.2) for n in (16, 24
 for n, im in ALL.items(): im.save(O / f"slimedungeon-{n}.png", optimize=True)
 icon(512, 0.6, 0).save(O / "maskable-512.png", optimize=True)        # 端末が丸などに切り抜く用
 s = [ALL[n] for n in (256, 128, 64, 48, 32, 24, 16)]; s[0].save(O / "slimedungeon.ico", sizes=[i.size for i in s], append_images=s[1:])
+# Android版の余白に敷く石壁。迷宮の壁を、画面と操作パッドのじゃまにならない暗い紺にしたもの
+w = Image.open(R / "art/map/wall0_1.png").convert("L"); lo, hi = (0x07, 0x08, 0x0F), (0x1E, 0x24, 0x40)
+Image.merge("RGB", [w.point([round(a + (b - a) * min(1, v / 150)) for v in range(256)]) for a, b in zip(lo, hi)]).save(R / "android/res/drawable-nodpi/wall.png", optimize=True)

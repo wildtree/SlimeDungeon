@@ -91,6 +91,16 @@ python web/build.py --serve          # 作って http://localhost:8080/ で試�
 Android 8.0以降で動きます。操作パッドは、縦画面ではゲームの下に、横画面では左右に分かれて出ます(左: 十字キー・切替、右: 決定・取消・手帳)。
 外付けのゲームパッドとキーボードも使えます。「戻る」は取消と同じ働きです。
 
+折りたたみ端末では、遊んでいる途中で開いても閉じても、そのまま続きます。並び方は画面の形で決まります。
+
+| 形 | 並び方 |
+|---|---|
+| 縦長、広げた正方形に近い画面 | 上にゲーム、下にパッド |
+| 横長 | まん中にゲーム、左右にパッド |
+| 半開きで机に置いたとき(折り目が横) | 折り目から上がゲーム、下がパッド |
+
+折り目の位置は、端末に入っている `androidx.window.extensions` から直接受け取ります(`FoldWatch.java`)。持っていない端末でもふつうに動きます。
+
 Gradleは使わず、Android SDKの道具を直接呼んで作ります。要るものは Python、JDK 17以上、Android SDK(build-tools・platform・ndk)と、Rustの次の部品です。
 
 ```
@@ -126,7 +136,7 @@ python android/build.py --release --aab    # Google Play に出す .aab も
 
 鍵の設定がなければ `--release` は止まります。デバッグ鍵で代用することはありません。
 鍵ファイル(`*.keystore` `*.jks`)と `signing.properties` は `.gitignore` に入れてあります。
-Google Play に更新版を出すときは、`android/Cargo.toml` の `version` を上げます(2.1.0 → 番号20100)。
+Google Play に載せる絵・説明文・手順は [packaging/play/](packaging/play/README.md) にあります。更新版を出すときは、`android/Cargo.toml` の `version` を上げます(2.1.0 → 番号20100)。
 
 ## 構成
 
@@ -140,7 +150,7 @@ Google Play に更新版を出すときは、`android/Cargo.toml` の `version` 
 | `android/` | Android版。`src/` が橋渡し(Rust)、`java/` が画面・パッド・音、`build.py` が組み立て |
 | `web/` | Web版。`src/` が橋渡し(Rust → WebAssembly)、`static/` が画面・パッド・音・記録、`build.py` が組み立て |
 | `retro/` | PC-9801VM2・X68000版(C とアセンブラ)。[retro/README.md](retro/README.md) |
-| `packaging/` | Windowsのインストーラー、Linuxのdeb、アプリの絵 |
+| `packaging/` | Windowsのインストーラー、Linuxのdeb、アプリの絵、Google Play の素材 |
 | `devtools/` | 自動プレイ・画面の書き出し・でたらめ操作の耐久試験 |
 | `tools/` `art/` | 絵を作るPythonスクリプトと、その出力 |
 
@@ -153,7 +163,7 @@ cargo run --release -p devtools -- tales 出力先       # シナリオと勲章
 cargo run --release -p devtools -- duels 12          # シナリオの決闘の勝率を測る
 ```
 
-絵を作り直すとき(Python + numpy + pillow): `tools/` で `gen_pics.py` `gen_slimes.py` `gen_map.py` を実行し、最後に `pack.py`。アプリの絵(`packaging/icons/`)は `gen_icons.py`(Pillowだけでよい)。
+絵を作り直すとき(Python + numpy + pillow): `tools/` で `gen_pics.py` `gen_slimes.py` `gen_map.py` を実行し、最後に `pack.py`。アプリの絵(`packaging/icons/`)は `gen_icons.py`、Google Play 用は `gen_play.py`(Pillowだけでよい)。
 
 ## ほかの機種へ移すとき
 

@@ -23,6 +23,7 @@ import java.nio.charset.StandardCharsets;
 public final class MainActivity extends Activity {
     private GameView view;
     private AudioOut audio;
+    private final FoldWatch fold = new FoldWatch(at -> view.fold(at));
 
     @Override
     protected void onCreate(Bundle state) {
@@ -45,6 +46,9 @@ public final class MainActivity extends Activity {
         setContentView(view);
         view.requestFocus();
     }
+
+    @Override protected void onStart() { super.onStart(); fold.start(this); }
+    @Override protected void onStop() { fold.stop(); super.onStop(); }
 
     @Override
     protected void onResume() {
