@@ -195,7 +195,8 @@ impl Dive {
                 HZ_LAVA if !safe => { let d = (mx * 4 / 100).max(1) * (100 - p.mods().res[1].min(100)) / 100; if d > 0 { p.hp = (p.hp - d).max(1); ev.push(Ev::Sfx("hurt")); } }
                 HZ_SPIKE if !safe => { p.hp = (p.hp - (mx * 5 / 100).max(1)).max(1); ev.push(Ev::Sfx("hurt")); }
                 HZ_POISON if !safe => { let d = (mx * (100 - p.mods().res_poison.min(100)) / 100 * 5 / 100).max(0); if d > 0 { p.hp = (p.hp - d).max(1); ev.push(Ev::Sfx("hurt")); } }
-                HZ_WATER => for f in &mut self.foes { if !f.boss && (f.x - self.x).abs() + (f.y - self.y).abs() < 5 && r.pct(25) { f.awake = true; } },
+                // 右足と左足のように、一歩ごとに違う水音。この音で敵が気づく
+                HZ_WATER => { ev.push(Ev::Sfx(if (self.x + self.y) % 2 == 0 { "splash1" } else { "splash2" })); for f in &mut self.foes { if !f.boss && (f.x - self.x).abs() + (f.y - self.y).abs() < 5 && r.pct(25) { f.awake = true; } } }
                 HZ_WARP => { let v: Vec<usize> = (0..256).filter(|i| self.map[*i] == FLOOR && self.at(*i as i32 % N, *i as i32 / N).is_none() && self.foe_at(*i as i32 % N, *i as i32 / N).is_none()).collect(); if !v.is_empty() { let i = *r.pick(&v) as i32; self.x = i % N; self.y = i / N; self.ox = self.x; self.oy = self.y; ev.push(Ev::Sfx("warp")); ev.push(Ev::Warped); } }
                 _ => {} } }
             _ => {}
