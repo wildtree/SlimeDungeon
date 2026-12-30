@@ -50,6 +50,7 @@ C級になってギルドを支援すると、ギルドの「シナリオに挑�
 | Linux | `sh packaging/linux/build-deb.sh` | `slimedungeon_<版>_<機種>.deb` |
 | Web | `python web/build.py --zip` | `web/` と `SlimeDungeon-<版>-web.zip` |
 | Android | 下の「Android版」 | `.apk` `.aab` |
+| PC-9801・X68000 | `sh retro/release.sh`(WSL / Linux) | `retro/` に2HDのディスクイメージ |
 
 版の番号は、WindowsとLinuxは `desktop/Cargo.toml`、Webは `web/Cargo.toml`、Androidは `android/Cargo.toml` の `version` です。
 
@@ -138,6 +139,7 @@ Google Play に更新版を出すときは、`android/Cargo.toml` の `version` 
 | `desktop/` | 窓・キー・音・ファイルだけの薄い層(winit / softbuffer / cpal / gilrs) |
 | `android/` | Android版。`src/` が橋渡し(Rust)、`java/` が画面・パッド・音、`build.py` が組み立て |
 | `web/` | Web版。`src/` が橋渡し(Rust → WebAssembly)、`static/` が画面・パッド・音・記録、`build.py` が組み立て |
+| `retro/` | PC-9801VM2・X68000版(C とアセンブラ)。[retro/README.md](retro/README.md) |
 | `packaging/` | Windowsのインストーラー、Linuxのdeb、アプリの絵 |
 | `devtools/` | 自動プレイ・画面の書き出し・でたらめ操作の耐久試験 |
 | `tools/` `art/` | 絵を作るPythonスクリプトと、その出力 |
@@ -161,6 +163,7 @@ cargo run --release -p devtools -- duels 12          # シナリオの決闘の�
 - 画面はプレーン4枚に分ければPC-98などの16色画面にそのまま載る
 - 曲はMML(`core/src/sound.rs`)。FM3声+αを想定。音のない機種では無視してよい
 - 絵と文字は `core/assets/` に約1.7MB。メモリの少ない機種では必要な分だけ読む形への変更が要る
+- 640KBの機種に移した例が [retro/](retro/README.md)
 
 ## 借りているもの
 

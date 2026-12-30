@@ -8,7 +8,17 @@ impl R {
     fn run(&mut self, s: &str) { let mut it = s.chars(); while let Some(c) = it.next() { if c == '@' { let n: String = it.by_ref().take_while(|c| *c != ';').collect(); for _ in 0..14 { self.g.tick(Keys::default()); } self.g.draw(&mut self.f); write(&self.f, &format!("{}/{}.ppm", self.dir, n)); continue; } let k = key(c); for _ in 0..3 { self.g.tick(k); } for _ in 0..if c == '.' { 40 } else { 12 } { self.g.tick(Keys::default()); } } }
 }
 /// 試し用に、C級まで育った記録を書き出す
-pub fn save(path: &str) { std::fs::write(path, save::encode(&veteran())).unwrap(); }
+/// 種を渡すと、進み具合のちがう記録になる
+pub fn save(path: &str, seed: Option<u32>) { let mut v = veteran(); if let Some(n) = seed { let mut r = Rng::new(n * 7919 + 13); v.lv = 5 + r.below(45); v.rank = r.range(3, 9) as usize; v.hard = r.pct(30); v.base_hp = 40 * v.lv; v.st = 2 * v.lv; v.drops = r.below(90000); if r.pct(50) { v.boss = [1; 9]; } tale(&mut v, &mut r); } std::fs::write(path, save::encode(&v)).unwrap(); }
+/// 16ビット機版(retro/)と一コマずつ比べるための記録。画面の検査の数と乱数の種を書き出す
+pub fn trace(a: &[String]) {
+    let rd = |p: &str| if p == "-" { None } else { Some(std::fs::read(p).unwrap()) }; let mut g = Game::new(a[0].parse().unwrap(), [rd(&a[1]), None, None, None]); g.g.web = true; g.scenarios(vec![]);
+    let ks = std::fs::read(&a[2]).unwrap(); let every: usize = a[4].parse().unwrap(); let dump: usize = a.get(5).map_or(0, |s| s.parse().unwrap()); let mut f = Frame::new(); let mut o = String::new();
+    const SONG: [&str; 9] = ["title", "town", "dungeon", "cavern", "palace", "battle", "boss", "requiem", "ending"];
+    for (i, k) in ks.iter().enumerate() { let b = |n: u32| k >> n & 1 == 1; g.tick(Keys { up: b(0), down: b(1), left: b(2), right: b(3), ok: b(4), cancel: b(5), menu: b(6), sub: b(7) }); g.take_out(); let n = i + 1;
+        if n % every == 0 || n == dump { g.draw(&mut f); let pal: Vec<u8> = f.pal.iter().flat_map(|c| c.to_le_bytes()).collect(); o += &format!("{} {:08x} {:08x} {}\n", n, save::sum(&f.px) ^ save::sum(&pal), g.g.rng.0, SONG.iter().position(|s| *s == g.g.song).unwrap()); if n == dump { let mut v = f.px.clone(); v.extend(pal); std::fs::write(&a[6], v).unwrap(); break; } } }
+    std::fs::write(&a[3], o).unwrap();
+}
 fn veteran() -> Player {
     let mut p = Player::new("アルト", false, false, 7); let mut r = Rng::new(4); p.lv = 24; p.base_hp = 170; p.base_mp = 40; p.st = 22; p.wi = 14; p.te = 12; p.sp = 12; p.gold = 4820; p.day = 41; p.rank = 5; p.gp = 170; p.boss = [2, 1, 1, 1, 1, 0, 0, 0, 0]; p.town = [3, 3, 3, 2, 2]; p.perks = vec![3, 10, 6, 0]; p.mastery = [420, 40, 90, 10, 0]; p.quest_done = 23; p.dives = 38; p.drops = 6400;
     let mut w = Gear::new(SWORD, 5); w.plus = 2; w.affix = 1; w.cores[0] = Some((RED as u8, 2)); p.equip[0] = Some(w); let mut a = Gear::new(ARMOR, 4); a.cores[0] = Some((KNIGHT as u8, 1)); p.equip[1] = Some(a); let mut c = Gear::new(CHARM, 4); c.cores = vec![Some((HEALER as u8, 2)), Some((ICE as u8, 1))]; p.equip[2] = Some(c);

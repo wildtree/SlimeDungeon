@@ -5,11 +5,12 @@ fn main() {
         Some("sim") => bot::run(s(2).and_then(|x| x.parse().ok()).unwrap_or(20), s(3).is_some()),
         Some("duels") => bot::duels(s(2).and_then(|x| x.parse().ok()).unwrap_or(8)),
         Some("monkey") => shot::monkey(s(2).and_then(|x| x.parse().ok()).unwrap_or(8)),
-        Some("save") => shot::save(s(2).expect("書き出し先")),
+        Some("save") => shot::save(s(2).expect("書き出し先"), s(3).and_then(|x| x.parse().ok())),
         Some("tales") => shot::tales(s(2).unwrap_or("shots")),
         Some("shot") => shot::shots(s(2).unwrap_or("shots")),
+        Some("trace") => shot::trace(&a[2..]),
         Some("scenario") => scn::main(&a[2..]),
-        _ => eprintln!("使い方: devtools scenario 元.txt [出力先] | sim [回数] | monkey [本数] | duels [人数] | shot [出力先] | tales [出力先] | save 出力先"),
+        _ => eprintln!("使い方: devtools scenario 元.txt [出力先] | sim [回数] | monkey [本数] | duels [人数] | shot [出力先] | tales [出力先] | save 出力先 [種] | trace 種 記録|- キー 出力 何コマごと [コマ 先]"),
     }
 }
 #[cfg(test)]
