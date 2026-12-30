@@ -44,6 +44,9 @@ pub fn shots(dir: &str) {
 pub fn tales(dir: &str) {
     use slime_core::scenario::*; std::fs::create_dir_all(dir).unwrap(); let open = |p: &Player| { let mut g = Game::new(99, [Some(save::encode(p)), None, None, None]); g.g.can_pick = true; g.g.can_open = true; g.scenarios(vec![]); R { g, f: Frame::new(), dir: dir.into() } }; let lib: Vec<Scenario> = PRESET.iter().map(|b| unpack(b).unwrap()).collect();
     let mut r = open(&veteran()); r.run("..xx.xx@01posted;xz"); r.run("dddd@02guild;x@03board;d@04board2;dddd@05add;uuuuuxdx@06intro;xxxx@07story;d@08hint;zz"); r.run("zuudddddx@09visit;xxxx"); r.run("zs.dddddd@10tab;x@11view;zd@12shelf0;s");
+    // 結末で枝分かれする続きもの
+    let saga: Vec<Vec<u8>> = crate::scn::SAGA.iter().map(|t| pack(&crate::scn::compile(t).unwrap())).collect(); let mut v = veteran(); let s = unpack(&saga[0]).unwrap(); start(&mut v, &s); let u = v.ex.0.run.as_mut().unwrap(); u.done = vec![true; 3]; u.open = vec![true; 3]; u.choice = vec![0, 1, 0]; finish(&mut v).unwrap();
+    let mut r = open(&v); for b in saga { assert!(r.g.import(b)); } r.run("xxx"); r.run("..xx.x@60saga;xx.ddddx@61saga;u@62saga;");
     // ギルドのLvが足りないとき、支援して貼り出されるまで
     let mut v = veteran(); v.town[0] = 1; let mut r = open(&v); r.run("..xx.x..@13noguild;"); r.run("ddddx@14lock;x..@15locked;xz"); r.run("d..@16invest;x..@17up;x..@18news;x..@19after;");
     // 決闘

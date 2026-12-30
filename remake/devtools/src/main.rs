@@ -76,6 +76,31 @@ mod scenario_tests {
         for bad in ["../x", "A", "", "a/b", "con.txt"] { s.id = bad.into(); assert!(unpack(&pack(&s)).is_err()); }
     }
     #[test] fn 作り方の文書の例はそのまま通る() { let t = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../scenarios/README.md")).unwrap(); let t = t.replace("\r\n", "\n"); let e = t.split("```text\n").nth(1).unwrap().split("```").next().unwrap(); scn::compile(e).unwrap(); }
+    /// 前の話のクリアを、発動の条件・途中の依頼・結末のどれにも使える
+    #[test] fn 続きものは前の話をクリアすると挑める() {
+        let make = |id: &str, title: &str, need: &str, more: &str| { let t = format!("[シナリオ]\n印 = {id}\n題名 = {title}\n難易度 = 1\n推奨 = C\n目安 = 3日\n前書き = あ\n{need}\n勲章 = 盾 藍 紺 coin\n称号 = 旅人 / お金 5\n[依頼 a]\n名前 = 聞く\nすること = たずねる 宿屋\n[依頼 b]\n名前 = 思い出話\nおまけ = はい\n出現 = 済 a{more}\nすること = たずねる 薬局\n[ゴール g]\n名前 = 鍛冶屋へ\n出現 = 済 a\nすること = たずねる 鍛冶屋\n[結末 再会]\n条件 = クリア my_other よその話\n文 = あ\n[結末 おわり]\n文 = い\n"); unpack(&pack(&scn::compile(&t).unwrap())).unwrap() };
+        let (one, two) = (make("my_saga1", "旅の話1", "", ""), make("my_saga2", "旅の話2", "条件 = クリア my_saga1 旅の話1", "; クリア my_saga1 旅の話1")); let lib: Vec<Entry> = [&one, &two].map(|s| Entry { s: s.clone(), file: String::new(), preset: false }).into();
+        let mut p = hero(); let mut r = Rng::new(5); assert!(can_start(&p, &one) && !can_start(&p, &two)); assert_eq!(two.cond_text(&two.needs[0].of[0]), "「旅の話1」をクリア"); tell_posted(&mut p, &lib); let n = take_news(&mut p).join(""); assert!(n.contains("旅の話1") && !n.contains("旅の話2"));
+        start(&mut p, &one); assert!(!can_start(&p, &two)); while act(&mut p, &mut r, &[0; 3], false) {} assert_eq!(finish(&mut p).unwrap().1.0, "おわり");
+        let p2: Player = save::decode(&save::encode(&p)).unwrap(); assert!(can_start(&p2, &two)); tell_posted(&mut p, &lib); assert!(take_news(&mut p).join("").contains("旅の話2"));
+        start(&mut p, &two); while act(&mut p, &mut r, &[0; 3], true) {} assert!(p.ex.0.run.as_ref().unwrap().done.iter().all(|d| *d)); finish(&mut p).unwrap(); assert_eq!(p.ex.0.medals.len(), 2);
+    }
+    #[test] fn 前の話の結末で続編が変わる() {
+        let s: Vec<Scenario> = scn::SAGA.iter().map(|t| unpack(&pack(&scn::compile(t).unwrap())).unwrap()).collect(); let play = |p: &mut Player, k: usize| { let mut r = Rng::new(9); start(p, &s[0]); while act(p, &mut r, &[k; 3], true) {} finish(p).unwrap(); };
+        for k in 0..2 { let mut p = hero(); assert!(!can_start(&p, &s[1]) && !can_start(&p, &s[2])); play(&mut p, k); let p: Player = save::decode(&save::encode(&p)).unwrap(); assert_eq!((can_start(&p, &s[1]), can_start(&p, &s[2])), (k == 0, k == 1)); }
+        let mut p = hero(); play(&mut p, 0); play(&mut p, 1); assert!(can_start(&p, &s[1]) && can_start(&p, &s[2])); // もう一度挑んで別の結末も見れば、両方
+    }
+    /// 前の話の記録しだいで行きどまりになるものは、はじく
+    #[test] fn 前の話しだいで行きどまりになるものは作れない() {
+        let make = |start: &str, x: &str, y: &str, goal: &str| scn::compile(&format!("[シナリオ]\n印 = z\n題名 = z\n難易度 = 1\n推奨 = C\n目安 = 3日\n前書き = あ\n{start}\n勲章 = 盾 藍 紺 coin\n称号 = 旅人 / お金 5\n[依頼 x]\n名前 = x\n出現 = {x}\nすること = たずねる 宿屋\n[依頼 y]\n名前 = y\n出現 = {y}\nすること = たずねる 薬局\n[ゴール g]\n名前 = g\n出現 = {goal}\nすること = たずねる 鍛冶屋\n[結末 お]\n文 = い\n"));
+        let (a, b, any) = ("結末 q あ / 話", "結末 q い / 話", "どれか(済 x, 済 y)"); let both = format!("条件 = どれか({a}, {b})");
+        make(&both, a, b, any).unwrap(); assert!(make("条件 = クリア q 話", a, b, any).unwrap_err().contains("前の話")); assert!(make("", a, b, any).is_err()); assert!(make(&both, a, b, "済 x").is_err());
+        make(&format!("条件 = {a}"), "クリア q 話", "クリア数 1", "済 x; 済 y").unwrap(); make("条件 = クリア数 3", "クリア数 2", a, "済 x").unwrap(); assert!(make("条件 = クリア数 2", "クリア数 3", a, "済 x").is_err());
+    }
+    #[test] fn 続きものの書きまちがいに気づく() {
+        let d = std::env::temp_dir().join(format!("slime_saga_{}", std::process::id())); std::fs::create_dir_all(&d).unwrap(); let s = |t: &str| scn::compile(t).unwrap(); assert_eq!(scn::series(&s(scn::SAGA[1]), &d).unwrap(), ["saga1"]);
+        std::fs::write(d.join("saga1.txt"), scn::SAGA[0]).unwrap(); assert!(scn::series(&s(scn::SAGA[1]), &d).unwrap().is_empty()); let e = scn::series(&s(&scn::SAGA[1].replace("saga1 卵をかえした", "saga1 卵をかえす")), &d).unwrap_err(); assert!(e.contains("卵を売った"), "{e}"); assert!(scn::series(&s(&scn::SAGA[1].replace("/ 竜の卵1", "/ 竜の卵")), &d).is_err()); std::fs::remove_dir_all(&d).unwrap();
+    }
     #[test] fn ギルドのLvが足りないと挑めない() { for s in all() { let mut p = hero(); medals(&mut p, 5); let n = guild_lv(s.stars); p.town = [5; 5]; p.town[0] = n - 1; assert!(!can_start(&p, &s), "{}", s.title); p.town = [1; 5]; p.town[0] = n; assert!(can_start(&p, &s), "{}", s.title); } }
     #[test] fn ギルドを支援すると貼り出しを知らせる() { let e: Vec<Entry> = all().into_iter().map(|s| Entry { s, file: String::new(), preset: true }).collect(); let mut p = hero(); p.town[0] = 1; tell_posted(&mut p, &e); assert!(p.ex.0.news.is_empty()); p.gold = 9999; p.goo = 99; p.gem = 9; slime_core::town::invest(&mut p, 0).unwrap(); tell_posted(&mut p, &e); assert_eq!(p.ex.0.news.len(), 1); assert!(p.ex.0.news[0].contains("消えたプリン職人")); }
     #[test] fn 水に入ると一歩ごとに違う水音がする() { let mut r = Rng::new(5); let mut p = hero(); let mut last = ""; let (mut wet, mut n) = (0, 0); for _ in 0..40 { let mut v = Dive::new(1, &mut p, &mut r); v.foes.clear(); v.objs.clear(); let mut was = false; for _ in 0..60 { let c: Vec<_> = (0..4u8).filter(|k| { let (a, b) = [(0, 1), (0, -1), (1, 0), (-1, 0)][*k as usize]; matches!(v.tile(v.x + a, v.y + b), FLOOR | HAZARD) }).collect(); if c.is_empty() { break; } let d = *r.pick(&c); let o = (v.x, v.y); let ev = v.step(d, &mut p, &mut r); v.foes.clear(); let s: Vec<_> = ev.iter().filter_map(|e| if let Ev::Sfx(s) = e { s.starts_with("splash").then_some(*s) } else { None }).collect(); let now = v.tile(v.x, v.y) == HAZARD; if (v.x, v.y) == o { continue; } assert_eq!(s.len(), now as usize); if now { assert!(slime_core::sound::SES.iter().any(|x| x.0 == s[0])); if was { assert_ne!(s[0], last); n += 1; } last = s[0]; wet += 1; } was = now; } } assert!(wet > 50 && n > 10, "{wet} {n}"); }

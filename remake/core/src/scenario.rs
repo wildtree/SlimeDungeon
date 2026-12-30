@@ -12,8 +12,17 @@ pub const MAX_FILE: usize = 60_000;
 
 // ---- 条件 ----
 pub const C_RANK: u8 = 0; pub const C_LV: u8 = 1; pub const C_BOSS: u8 = 2; pub const C_QUESTS: u8 = 3; pub const C_KILLS: u8 = 4; pub const C_ABYSS: u8 = 5; pub const C_TOWN: u8 = 6;
-pub const C_CLEARED: u8 = 7; pub const C_CLEARS: u8 = 8; pub const C_DAY: u8 = 9; pub const C_STEP: u8 = 10; pub const C_CHOICE: u8 = 11;
-bin_struct!(Cond { kind: u8, a: i32, b: i32, /** シナリオの印と名前(C_CLEARED) */ s: String, t: String });
+pub const C_CLEARED: u8 = 7; pub const C_CLEARS: u8 = 8; pub const C_DAY: u8 = 9; pub const C_STEP: u8 = 10; pub const C_CHOICE: u8 = 11; pub const C_ENDING: u8 = 12;
+bin_struct!(Cond { kind: u8, a: i32, b: i32, /** シナリオの印と名前(C_CLEARED)。C_ENDING の t は「結末の名前/シナリオの名前」 */ s: String, t: String });
+impl Cond {
+    /// C_ENDING の (結末の名前, シナリオの名前)
+    pub fn ending(&self) -> (&str, &str) { self.t.split_once('/').unwrap_or((&self.t, "")) }
+    /// これまでにクリアしたもので決まる条件。シナリオに挑んでいる間は変わらない
+    fn past(&self) -> bool { matches!(self.kind, C_CLEARED | C_CLEARS | C_ENDING) }
+    fn same(&self, o: &Cond) -> bool { self.kind == o.kind && self.a == o.a && self.s == o.s && (self.kind != C_ENDING || self.ending().0 == o.ending().0) }
+    /// self が成り立てば o もかならず成り立つか
+    fn implies(&self, o: &Cond) -> bool { match (self.kind, o.kind) { (C_ENDING, C_CLEARED) => self.s == o.s, (C_ENDING | C_CLEARED, C_CLEARS) => o.a <= 1, (C_CLEARS, C_CLEARS) => o.a <= self.a, _ => false } }
+}
 bin_struct!(/** of のうち n 個以上が成り立つこと */ Need { n: u8, of: Vec<Cond> });
 
 // ---- すること ----
@@ -96,6 +105,7 @@ fn conds(v: &[Need], steps: &[Step], own: bool, what: &str) -> Result<(), String
             C_RANK => within(c.a, 0, 9, "級")?, C_LV => within(c.a, 1, MAX_LV, "Lv")?, C_BOSS => within(c.a, 0, 7, "ぬし")?, C_QUESTS | C_DAY => within(c.a, 1, 9999, "数")?, C_ABYSS => within(c.a, 1, 99, "階")?, C_CLEARS => within(c.a, 1, 99, "数")?,
             C_KILLS => { within(c.a, 0, N_SPECIES as i32 - 1, "種類")?; within(c.b, 1, 9999, "数")?; } C_TOWN => { within(c.a, 0, 4, "店")?; within(c.b, 1, 5, "店のLv")?; }
             C_CLEARED => { good_id(&c.s)?; text(&c.t, 32, "シナリオの名前")?; }
+            C_ENDING => { good_id(&c.s)?; let (e, t) = c.ending(); ok(!e.is_empty() && !t.is_empty(), "結末の条件に、結末とシナリオの名前がそろっていません")?; text(e, 24, "結末の名前")?; text(t, 32, "シナリオの名前")?; }
             C_STEP | C_CHOICE => { ok(own, format!("{}では、依頼の条件は使えません", what))?; let q = steps.get(c.a as usize).ok_or("条件にない依頼があります")?; ok(c.kind == C_STEP || c.b >= 0 && (c.b as usize) < q.opts.len(), "条件にない選択肢があります")?; }
             _ => return Err("知らない条件です".to_string()) } } } Ok(())
 }
@@ -128,13 +138,18 @@ pub fn check(s: &Scenario) -> Result<(), String> {
     ok(s.ends.last().unwrap().needs.is_empty(), "最後の結末には条件を付けないでください(どれにも当てはまらないときに使います)")?;
     let b = &s.badge; ok((b.shape as usize) < SHAPE.len() && b.c1 < 16 && b.c2 < 16 && (b.art.is_empty() || b.art.len() == 288), "勲章の形か色が正しくありません")?; ok(gfx::img(&b.emblem).is_some_and(|i| !i.pic && i.w <= 24 && i.h <= 24), "勲章の絵がありません")?;
     let a = &s.award; ok(!a.name.is_empty(), "称号がありません")?; text(&a.name, 20, "称号")?; ok((a.kind as usize) < AWARD.len(), "称号の働きが正しくありません")?; within(a.v, 1, AWARD[a.kind as usize].1, AWARD[a.kind as usize].0)?;
-    // 選択肢のすべての組み合わせで、ゴールまで行けるか
-    let ch: Vec<(usize, usize)> = s.steps.iter().enumerate().filter(|(_, q)| !q.opts.is_empty()).map(|(i, q)| (i, q.opts.len())).collect(); let all = ch.iter().fold(1usize, |a, c| a.saturating_mul(c.1)); ok(all <= 1024, "選択が多すぎます")?;
+    // 選択肢と、これまでにクリアしたものの、すべての組み合わせで、ゴールまで行けるか
+    let mut past: Vec<&Cond> = vec![]; for c in s.steps.iter().flat_map(|q| &q.needs).flat_map(|n| &n.of).filter(|c| c.past()) { if !past.iter().any(|x| x.same(c)) { past.push(c); } }
+    let ch: Vec<(usize, usize)> = s.steps.iter().enumerate().filter(|(_, q)| !q.opts.is_empty()).map(|(i, q)| (i, q.opts.len())).collect(); let all = ch.iter().fold(1usize, |a, c| a.saturating_mul(c.1)); ok(all <= 1024, "選択が多すぎます")?; ok(past.len() <= 8 && all << past.len() <= 8192, "依頼の「出現」に使う、前の話の条件が多すぎます")?;
     let mut ever = vec![false; s.steps.len()]; let mut seen_end = vec![false; s.ends.len()];
+    for had in 0..1usize << past.len() {
+        let was = |c: &Cond| past.iter().position(|x| x.same(c)).is_none_or(|i| had >> i & 1 != 0);
+        // ありえない組み合わせと、そもそも挑めない人は考えない
+        if past.iter().any(|a| was(a) && past.iter().any(|b| a.implies(b) && !was(b))) || !s.needs.iter().all(|n| n.of.iter().filter(|c| was(c) && !past.iter().any(|x| !was(x) && c.implies(x))).count() >= n.n as usize) { continue; }
     for k in 0..all { let mut pick = vec![0u8; s.steps.len()]; let mut k = k; for (i, n) in &ch { pick[*i] = (k % n) as u8 + 1; k /= n; } let mut done = vec![false; s.steps.len()];
-        loop { let mut moved = false; for (i, q) in s.steps.iter().enumerate() { if !done[i] && q.needs.iter().all(|n| n.of.iter().filter(|c| match c.kind { C_STEP => done[c.a as usize], C_CHOICE => done[c.a as usize] && pick[c.a as usize] as i32 == c.b + 1, _ => true }).count() >= n.n as usize) { done[i] = true; moved = true; } } if !moved { break; } }
-        ok(done[goal], format!("選び方によってはゴール「{}」にたどり着けません", s.steps[goal].name))?; for i in 0..done.len() { ever[i] |= done[i]; }
-        for (e, x) in s.ends.iter().zip(&mut seen_end) { *x |= e.needs.iter().all(|n| n.of.iter().filter(|c| match c.kind { C_STEP => done[c.a as usize], C_CHOICE => done[c.a as usize] && pick[c.a as usize] as i32 == c.b + 1, _ => true }).count() >= n.n as usize); } }
+        loop { let mut moved = false; for (i, q) in s.steps.iter().enumerate() { if !done[i] && q.needs.iter().all(|n| n.of.iter().filter(|c| match c.kind { C_STEP => done[c.a as usize], C_CHOICE => done[c.a as usize] && pick[c.a as usize] as i32 == c.b + 1, _ => was(c) }).count() >= n.n as usize) { done[i] = true; moved = true; } } if !moved { break; } }
+        ok(done[goal], format!("{}ゴール「{}」にたどり着けません", if had + 1 == 1 << past.len() { "選び方によっては" } else { "前の話のクリアや結末によっては" }, s.steps[goal].name))?; for i in 0..done.len() { ever[i] |= done[i]; }
+        for (e, x) in s.ends.iter().zip(&mut seen_end) { *x |= e.needs.iter().all(|n| n.of.iter().filter(|c| match c.kind { C_STEP => done[c.a as usize], C_CHOICE => done[c.a as usize] && pick[c.a as usize] as i32 == c.b + 1, _ => was(c) }).count() >= n.n as usize); } } }
     if let Some(i) = ever.iter().position(|e| !e) { return Err(format!("依頼「{}」は、どうやっても出てきません", s.steps[i].name)); } if let Some(i) = seen_end.iter().position(|e| !e) { return Err(format!("結末「{}」は、どうやっても見られません", s.ends[i].name)); } Ok(())
 }
 
@@ -143,7 +158,7 @@ impl Scenario {
     pub fn goal(&self) -> usize { self.steps.iter().position(|q| q.goal).unwrap_or(0) }
     pub fn cond_text(&self, c: &Cond) -> String { match c.kind {
         C_RANK => format!("{}級以上", RANK[c.a as usize]), C_LV => format!("Lv{}以上", c.a), C_BOSS => format!("{}のぬしに勝つ", DUNGEON[c.a as usize].name), C_QUESTS => format!("ギルドの依頼を{}件達成", c.a), C_KILLS => format!("{}を通算{}匹たおす", SPECIES[c.a as usize].name, c.b), C_ABYSS => format!("底なしの穴の{}階へ行く", c.a),
-        C_TOWN => format!("{}をLv{}にする", PLACE[c.a as usize], c.b), C_CLEARED => format!("「{}」をクリア", c.t), C_CLEARS => format!("シナリオを{}つクリア", c.a), C_DAY => format!("{}日目をむかえる", c.a), C_STEP => format!("「{}」をすませる", self.steps[c.a as usize].name), _ => format!("「{}」の選択", self.steps[c.a as usize].name) } }
+        C_TOWN => format!("{}をLv{}にする", PLACE[c.a as usize], c.b), C_CLEARED => format!("「{}」をクリア", c.t), C_ENDING => format!("「{}」の結末「{}」", c.ending().1, c.ending().0), C_CLEARS => format!("シナリオを{}つクリア", c.a), C_DAY => format!("{}日目をむかえる", c.a), C_STEP => format!("「{}」をすませる", self.steps[c.a as usize].name), _ => format!("「{}」の選択", self.steps[c.a as usize].name) } }
 }
 impl Step {
     pub fn goal_text(&self) -> String {
@@ -165,7 +180,7 @@ impl Reward {
 // ---- 進める ----
 pub fn met(p: &Player, run: Option<&Run>, c: &Cond) -> bool { match c.kind {
     C_RANK => p.rank as i32 >= c.a, C_LV => p.lv >= c.a, C_BOSS => p.boss[c.a as usize] > 0, C_QUESTS => p.quest_done >= c.a, C_KILLS => p.kills[c.a as usize] >= c.b, C_ABYSS => p.abyss >= c.a, C_TOWN => p.town[c.a as usize] as i32 >= c.b,
-    C_CLEARED => p.ex.0.medals.iter().any(|m| m.id == c.s), C_CLEARS => p.ex.0.medals.len() as i32 >= c.a, C_DAY => p.day >= c.a, C_STEP => run.is_some_and(|r| r.done[c.a as usize]), _ => run.is_some_and(|r| r.done[c.a as usize] && r.choice[c.a as usize] as i32 == c.b + 1) } }
+    C_CLEARED => medal(p, &c.s).is_some(), C_ENDING => medal(p, &c.s).is_some_and(|m| m.ends.iter().any(|e| e.0 == c.ending().0)), C_CLEARS => p.ex.0.medals.len() as i32 >= c.a, C_DAY => p.day >= c.a, C_STEP => run.is_some_and(|r| r.done[c.a as usize]), _ => run.is_some_and(|r| r.done[c.a as usize] && r.choice[c.a as usize] as i32 == c.b + 1) } }
 pub fn need(p: &Player, run: Option<&Run>, n: &Need) -> bool { n.of.iter().filter(|c| met(p, run, c)).count() >= n.n as usize }
 /// いま挑めるか
 pub fn can_start(p: &Player, s: &Scenario) -> bool { p.rank >= MIN_RANK && p.town[GUILD] >= guild_lv(s.stars) && s.needs.iter().all(|n| need(p, None, n)) }
