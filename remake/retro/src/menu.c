@@ -6,6 +6,7 @@ void equip(int i) { Gear g = P.bag[i], o; int s = gear_slot(&g), w = P.worn[s]; 
 /* 装備欄の行: 部位と核穴(-1 は装備そのもの)。戻り値は行の数 */
 static int slots(int k, int *s, int *h) { int i, j, n = 0; for (i = 0; i < 3; i++) { if (n++ == k) *s = i, *h = -1; if (P.worn[i]) for (j = 0; j < P.equip[i].n; j++) if (n++ == k) *s = i, *h = j; } return n; }
 static int bagnth(int s, int k) { int i; for (i = 0; i < P.nbag; i++) if (gear_slot(&P.bag[i]) == s && !k--) return i; return -1; }
+#define CAND 9 /* 付けかえの一覧に見える行数 */
 static int ncand(void) { int i, n = 0; if (Me.sub == SUB_CORE) return 1 + cores_n(); if (Me.sub == SUB_GEAR) for (i = 0; i < P.nbag; i++) n += gear_slot(&P.bag[i]) == Me.ss; return n; }
 static void cand_row(void *me, int k, Row *r) { int i, l, n; (void)me; if (Me.sub == SUB_GEAR) { const Gear *g = &P.bag[bagnth(Me.ss, k)]; r->text = gear_name(g); r->icon = icon_of(g->kind); r->right = fm("%ld", gear_power(g)); } else if (!k) r->text = "はずす"; else { n = cores_at(k - 1, &i, &l); r->text = fm("%sの核Lv%d", CORE_NAME[i], l); r->icon = S_core; r->right = fm("×%d", n); } }
 /* 選んでいる候補に替えたときの強さ */
@@ -18,8 +19,8 @@ static int me_tick(Scene *sc) {
     int o, k, i, l; Derived d; (void)sc; if (ON(K_MENU)) { se(E_cancel); return POP; }
     if (!Me.inn) { o = Me.tab; if (ON(K_LEFT | K_UP)) Me.tab = (Me.tab + 8) % 9; if (ON(K_RIGHT | K_DOWN)) Me.tab = (Me.tab + 1) % 9; if (o != Me.tab) se(E_cursor), Me.c.i = Me.c.top = 0; if (ON(K_CANCEL)) { se(E_cancel); return POP; } if (!ON(K_OK)) return STAY;
         if (Me.tab == 8) { se(E_ok); return g_push(opt_new()); } if (Me.tab == 7) { se(E_ok); return g_push(shelf_new()); } if (Me.tab == 6 && P.run) { se(E_ok); return g_push(story_new(0)); } if (count() > 0) se(E_ok), Me.inn = 1; else se(E_no); return STAY; }
-    if (Me.sub) { k = cur_step(&Me.sc, ncand(), 12); if (k == BACK) Me.sub = SUB_NO; if (k < 0) return STAY; if (Me.sub == SUB_GEAR) { if ((i = bagnth(Me.ss, k)) >= 0) equip(i), se(E_guard); } else { Gear *g = &P.equip[Me.ss]; int ok_, ol; i = l = 0; if (k) { cores_at(k - 1, &i, &l); P.cores[i][l - 1]--; } ok_ = g->k[Me.sh]; ol = g->l[Me.sh]; if (ol) add_core(ok_, ol); g->k[Me.sh] = (u8)i; g->l[Me.sh] = (u8)l; clamp_hp(); se(E_magic); } Me.sub = SUB_NO; return STAY; }
-    k = cur_step(&Me.c, count(), Me.tab == 4 ? 17 : 15); if (k == BACK) Me.inn = 0; if (k < 0) return STAY;
+    if (Me.sub) { k = cur_step(&Me.sc, ncand(), CAND); if (k == BACK) Me.sub = SUB_NO; if (k < 0) return STAY; if (Me.sub == SUB_GEAR) { if ((i = bagnth(Me.ss, k)) >= 0) equip(i), se(E_guard); } else { Gear *g = &P.equip[Me.ss]; int ok_, ol; i = l = 0; if (k) { cores_at(k - 1, &i, &l); P.cores[i][l - 1]--; } ok_ = g->k[Me.sh]; ol = g->l[Me.sh]; if (ol) add_core(ok_, ol); g->k[Me.sh] = (u8)i; g->l[Me.sh] = (u8)l; clamp_hp(); se(E_magic); } Me.sub = SUB_NO; return STAY; }
+    k = cur_step(&Me.c, count(), Me.tab == 4 ? 17 : Me.tab == 2 ? 12 : 15); if (k == BACK) Me.inn = 0; if (k < 0) return STAY;
     switch (Me.tab) {
     case 0: slots(k, &Me.ss, &Me.sh); Me.sc.i = Me.sc.top = 0; Me.sub = Me.sh < 0 ? SUB_GEAR : SUB_CORE; if (!ncand()) Me.sub = SUB_NO, se(E_no); else se(E_ok); break;
     case 1: { N h, m; int use = 0; i = owned(k); if (!ITEM[i].field) return no(); if (i == RETURN || i == MAPSCROLL) { Scene *t; if (!diving) return no(); P.items[i]--; if (i == MAPSCROLL) { reveal_map(); se(E_magic); return POP; } se(E_warp); t = home(); game_save(); return g_reset_to(t); }
@@ -37,7 +38,7 @@ static void me_draw(Scene *sc) {
     for (k = 1, yy = 258; k < 8; k++) if (P.ore_seen[k]) { d_text12(14, yy, TIER[k], P.ore[k] > 0 ? 4 : 2); t = fm("%ld", P.ore[k]); d_text12(108 - tw12(t), yy, t, 4); yy += 15; } d_text12(14, 379, fm("%ld日目", P.day), 2); d_win(120, 4, 516, 392);
     switch (Me.tab) {
     case 0: { static const char *const ST[8] = {"最大HP", "最大MP", "攻撃", "防御", "魔力", "速さ", "会心", "回避"}; const int bx = 384; const N *a = &d.maxhp, *b = &e.maxhp; int pv; d_title(x - 4, y - 6, "装備と核"); list(x, y + 18, 230, 15, slots(-1, &s, &h), slot_row, 0, &Me.c, Me.inn && !Me.sub); pv = preview(&e);
-        if (!Me.sub) d_title(bx, y - 6, "いまの強さ"); else d_title(bx, y - 6, "かえる"), list(bx, y + 18, 236, 9, ncand(), cand_row, 0, &Me.sc, 1);
+        if (!Me.sub) d_title(bx, y - 6, "いまの強さ"); else d_title(bx, y - 6, "かえる"), list(bx, y + 18, 236, CAND, ncand(), cand_row, 0, &Me.sc, 1);
         for (k = 0; k < 8; k++) { int xx = bx + 4 + k % 2 * 122; yy = 210 + k / 2 * 19 - (Me.sub ? 0 : 160); d_text12(xx, yy + 3, ST[k], 2); if (pv && b[k] != a[k]) d_text12(xx + 40, yy + 3, fm("%ld→%ld", a[k], b[k]), b[k] > a[k] ? 10 : 6); else d_text(xx + 44, yy, fm("%ld", a[k]), 4); }
         t = ""; if (Me.sub == SUB_GEAR) { if ((i = bagnth(Me.ss, Me.sc.i)) >= 0) t = fm("%s\n%s", gear_line(&P.bag[i]), KIND_DESC[P.bag[i].kind]); } else if (Me.sub == SUB_CORE) { static const char *const AT[3] = {"武器", "鎧", "お守り"}; if (!Me.sc.i) t = "核をはずす。"; else if (cores_at(Me.sc.i - 1, &i, &l)) t = fm("%sにはめると：\n%s", AT[Me.ss], core_effect(i, l, Me.ss)); }
         else { const Gear *g; s = 0; h = -1; slots(Me.c.i, &s, &h); g = &P.equip[s]; if (P.worn[s]) t = h < 0 ? fm("%s\n%s", gear_line(g), KIND_DESC[g->kind]) : g->l[h] ? core_effect(g->k[h], g->l[h], s) : "ここに核をはめられる。はめる場所で はたらきが変わる。"; }

@@ -3,6 +3,8 @@ use super::*; use crate::{battle::*, data::*, dungeon::*, player::*};
 #[derive(Clone, Copy, PartialEq)] enum Ph { Notes, Cmd, Tech, Spell, Item, Target(Act), Spoils }
 struct Pop { x: i32, y: i32, s: String, c: u8, t: i32 }
 pub struct Fight { b: Battle, idx: usize, ph: Ph, c: Cur, sc: Cur, tg: usize, log: Vec<String>, wait: i32, q: usize, pops: Vec<Pop>, flash: [i32; 4], melt: [i32; 4], shown: [bool; 4], hpv: Vec<i32>, shake: i32, fx: (u8, i32), spoils: Vec<String> }
+/// 技・魔法・道具の一覧に見える行数。送りと表示で同じ数を使う
+const SUB: usize = 5;
 const CMD: [&str; 6] = ["たたかう", "技", "魔法", "道具", "防御", "逃げる"];
 impl Fight {
     pub fn new(b: Battle, idx: usize) -> Self { let hpv = b.en.iter().map(|e| e.hp).collect(); let mut shown = [false; 4]; for i in 0..b.en.len() { shown[i] = true; } Fight { b, idx, ph: Ph::Notes, c: Cur::default(), sc: Cur::default(), tg: 0, log: vec![], wait: 0, q: 0, pops: vec![], flash: [0; 4], melt: [0; 4], shown, hpv, shake: 0, fx: (0, 0), spoils: vec![] } }
@@ -47,9 +49,9 @@ impl Scene for Fight {
             Ph::Cmd => match self.c.step(g, i, 6, 6) { Pick::Ok(k) => { let st = |s: &mut Self, g: &mut G, p: Ph| { g.se("ok"); s.sc = Cur::default(); s.ph = p; }; match k {
                 0 => { g.se("ok"); self.choose(g, Act::Attack(0), true); } 1 => if g.p.techs().is_empty() { g.se("no"); self.log = vec![format!("{}の熟練度が2になると 技をひらめきます。", KIND[g.p.weapon() as usize])]; } else { st(self, g, Ph::Tech) }, 2 => if g.p.spells().is_empty() { g.se("no"); self.log = vec!["お守りに核をはめると 魔法が使えます。".into()]; } else { st(self, g, Ph::Spell) },
                 3 => if bitems(&g.p).is_empty() { g.se("no"); self.log = vec!["使える道具を持っていません。".into()]; } else { st(self, g, Ph::Item) }, 4 => self.go(g, Act::Guard), _ => self.go(g, Act::Flee) } } _ => {} },
-            Ph::Tech => { let v = g.p.techs(); match self.sc.step(g, i, v.len(), 8) { Pick::Back => self.ph = Ph::Cmd, Pick::Ok(k) => { let k = v[k]; let t = &TECH[g.p.weapon() as usize][k]; if g.p.mp < t.mp { g.se("no"); } else { g.se("ok"); self.choose(g, Act::Tech(k, 0), !t.all && matches!(t.hits, 1 | 2)); } } _ => {} } }
-            Ph::Spell => { let v = g.p.spells(); match self.sc.step(g, i, v.len(), 8) { Pick::Back => self.ph = Ph::Cmd, Pick::Ok(k) => { let (k, l) = v[k]; if g.p.mp < spell_cost(k, l) || k as usize == MIMIC { g.se("no"); } else { g.se("ok"); self.choose(g, Act::Spell(k, l, 0), false); } } _ => {} } }
-            Ph::Item => { let v = bitems(&g.p); match self.sc.step(g, i, v.len(), 8) { Pick::Back => self.ph = Ph::Cmd, Pick::Ok(k) => { g.se("ok"); self.choose(g, Act::Item(v[k], 0), false); } _ => {} } }
+            Ph::Tech => { let v = g.p.techs(); match self.sc.step(g, i, v.len(), SUB) { Pick::Back => self.ph = Ph::Cmd, Pick::Ok(k) => { let k = v[k]; let t = &TECH[g.p.weapon() as usize][k]; if g.p.mp < t.mp { g.se("no"); } else { g.se("ok"); self.choose(g, Act::Tech(k, 0), !t.all && matches!(t.hits, 1 | 2)); } } _ => {} } }
+            Ph::Spell => { let v = g.p.spells(); match self.sc.step(g, i, v.len(), SUB) { Pick::Back => self.ph = Ph::Cmd, Pick::Ok(k) => { let (k, l) = v[k]; if g.p.mp < spell_cost(k, l) || k as usize == MIMIC { g.se("no"); } else { g.se("ok"); self.choose(g, Act::Spell(k, l, 0), false); } } _ => {} } }
+            Ph::Item => { let v = bitems(&g.p); match self.sc.step(g, i, v.len(), SUB) { Pick::Back => self.ph = Ph::Cmd, Pick::Ok(k) => { g.se("ok"); self.choose(g, Act::Item(v[k], 0), false); } _ => {} } }
             Ph::Target(a) => { let mut al = self.b.alive(); al.sort_by_key(|k| self.pos(*k).0); let at = al.iter().position(|x| *x == self.tg).unwrap_or(0); let n = al.len(); if i.on.left || i.on.up { self.tg = al[(at + n - 1) % n]; g.se("cursor"); } if i.on.right || i.on.down { self.tg = al[(at + 1) % n]; g.se("cursor"); } if i.on.cancel { g.se("cancel"); self.ph = Ph::Cmd; } if i.on.ok { g.se("ok"); let t = self.tg; self.go(g, with(a, t)); } }
             Ph::Spoils => { if self.wait > 0 { self.wait -= 1; return Go::Stay; } if i.on.ok || i.on.cancel {
                 let first = self.b.boss; let sp = self.b.en[0].sp; let d = g.dive.as_mut().unwrap(); d.guts = self.b.guts_used(); d.kills += 1; let f = d.foes.remove(self.idx); let dn = d.d;
@@ -79,7 +81,7 @@ impl Scene for Fight {
             Ph::Item => { let t = bitems(p); (t.iter().map(|k| Row::new(ITEM[*k].name).r(format!("×{}", p.items[*k]))).collect(), ITEM[t[self.sc.i.min(t.len() - 1)]].desc.into()) }
             Ph::Cmd => (vec![], [format!("{}の攻撃。{}", KIND[w], KIND_DESC[w]), "熟練度でひらめいた技を使う。".into(), "お守りの核にこめられた魔法を使う。".into(), "道具を使う。".into(), "かならず先に動き、被害を4割におさえる。MPも少しもどる。".into(), if self.b.boss { "ぬしからは逃げられない。".into() } else { "戦いから離れる。速いほど成功しやすい。".into() }][self.c.i].clone()),
             Ph::Target(_) => (vec![], "左右で相手を選んでください。".into()), _ => (vec![], String::new()) };
-        if !v.is_empty() { list(f, g, 412, 264, 212, 5, &v, &self.sc, true); para12(f, 412, 362, 36, &s, 8); } else { para(f, 412, 266, 27, &s, 4); }
+        if !v.is_empty() { list(f, g, 412, 264, 212, SUB, &v, &self.sc, true); para12(f, 412, 362, 36, &s, 8); } else { para(f, 412, 266, 27, &s, 4); }
         for q in &self.pops { let y = q.y - if q.t < 10 { q.t * 2 } else { 20 } + if q.t > 10 && q.t < 14 { 3 } else { 0 }; f.text_o(q.x - tw(&q.s) / 2, y, &q.s, q.c); }
         if self.ph == Ph::Spoils { let h = 40 + 19 * self.spoils.len() as i32; let y = 150 - h / 2; f.win(16, y, 368, h); f.title(28, y - 8, "勝利！"); for (k, s) in self.spoils.iter().enumerate() { if tw(s) > 340 { f.text12(32, y + 18 + k as i32 * 19, s, 4); } else { f.text(32, y + 16 + k as i32 * 19, s, 4); } } if g.t / 20 % 2 == 0 { f.text(360, y + h - 20, "▼", 8); } }
     }

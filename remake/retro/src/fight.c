@@ -1,5 +1,6 @@
 /* 戦闘の画面 */
 #include "ui.h"
+#define SUBROWS 5 /* 技・魔法・道具の一覧に見える行数 */
 enum { NOTES, CMD, TECHS, SPELLS, ITEMS, TARGET, SPOILS };
 typedef struct { int x, y, c, t; char s[14]; } Pop;
 static struct { Scene s; int idx, ph, tg, wait, q, shake, fx, ft, nl, np, ns, nh; Cur c, sc; Act act; char log[3][100]; Pop pop[10]; int flash[4], melt[4]; u8 shown[4]; N hpv[4]; char *sp[26]; } F;
@@ -29,9 +30,9 @@ static int fg_tick(Scene *s) {
         switch (B.out) { case GOING: if (B.nqu) battle_step(); else if (B.asleep || B.shock) a.k = A_SLEEP, battle_begin(a); else F.ph = CMD; return STAY;
         case WIN: { char *t[26]; spoils(D.d, t, &n); for (i = 0; i < n; i++) F.sp[i] = sdup(t[i]); F.ns = n; F.ph = SPOILS; F.wait = 14; se(E_quest); return STAY; } case FLED: D.guts = B.used_guts; if (!D.foes[F.idx].boss) foe_del(F.idx); return POP; case LOSE: if (YES) return ko(); } return STAY;
     case CMD: k = cur_step(&F.c, 6, 6); switch (k) { case 0: se(E_ok); choose_t(A_ATTACK, 0, 0, 1); break; case 1: if (!techs(v)) se(E_no), log1(fm("%sの熟練度が2になると 技をひらめきます。", KIND[weapon()])); else sub(TECHS); break; case 2: if (!spells(kk, ll)) se(E_no), log1("お守りに核をはめると 魔法が使えます。"); else sub(SPELLS); break; case 3: if (!bitems()) se(E_no), log1("使える道具を持っていません。"); else sub(ITEMS); break; case 4: a.k = A_GUARD; act(a, 0); break; case 5: a.k = A_FLEE; act(a, 0); } return STAY;
-    case TECHS: n = techs(v); k = cur_step(&F.sc, n, 8); if (k == BACK) F.ph = CMD; else if (k >= 0) { const Tech *t = &TECH[weapon()][v[k]]; if (P.mp < t->mp) se(E_no); else se(E_ok), choose_t(A_TECH, v[k], 0, !t->all && (t->hits == 1 || t->hits == 2)); } return STAY;
-    case SPELLS: n = spells(kk, ll); k = cur_step(&F.sc, n, 8); if (k == BACK) F.ph = CMD; else if (k >= 0) { if (P.mp < spell_cost(kk[k], ll[k]) || kk[k] == MIMIC) se(E_no); else se(E_ok), choose_t(A_SPELL, kk[k], ll[k], 0); } return STAY;
-    case ITEMS: k = cur_step(&F.sc, bitems(), 8); if (k == BACK) F.ph = CMD; else if (k >= 0) se(E_ok), choose_t(A_ITEM, bitem(k), 0, 0); return STAY;
+    case TECHS: n = techs(v); k = cur_step(&F.sc, n, SUBROWS); if (k == BACK) F.ph = CMD; else if (k >= 0) { const Tech *t = &TECH[weapon()][v[k]]; if (P.mp < t->mp) se(E_no); else se(E_ok), choose_t(A_TECH, v[k], 0, !t->all && (t->hits == 1 || t->hits == 2)); } return STAY;
+    case SPELLS: n = spells(kk, ll); k = cur_step(&F.sc, n, SUBROWS); if (k == BACK) F.ph = CMD; else if (k >= 0) { if (P.mp < spell_cost(kk[k], ll[k]) || kk[k] == MIMIC) se(E_no); else se(E_ok), choose_t(A_SPELL, kk[k], ll[k], 0); } return STAY;
+    case ITEMS: k = cur_step(&F.sc, bitems(), SUBROWS); if (k == BACK) F.ph = CMD; else if (k >= 0) se(E_ok), choose_t(A_ITEM, bitem(k), 0, 0); return STAY;
     case TARGET: { int x[4], j, y, w, at = 0; n = alive(v); for (i = 0; i < n; i++) pos(v[i], &x[i], &y, &w); for (i = 1; i < n; i++) for (j = i; j > 0 && x[j - 1] > x[j]; j--) y = x[j], x[j] = x[j - 1], x[j - 1] = y, y = v[j], v[j] = v[j - 1], v[j - 1] = y; for (i = 0; i < n; i++) if (v[i] == F.tg) at = i;
         if (ON(K_LEFT | K_UP)) F.tg = v[(at + n - 1) % n], se(E_cursor); if (ON(K_RIGHT | K_DOWN)) F.tg = v[(at + 1) % n], se(E_cursor); if (ON(K_CANCEL)) se(E_cancel), F.ph = CMD; if (ON(K_OK)) se(E_ok), act(F.act, F.tg); return STAY; }
     case SPOILS: if (F.wait) { F.wait--; return STAY; } if (YES) { Foe f = D.foes[F.idx]; int sp = B.en[0].sp; Msg *m; D.guts = B.used_guts; D.kills++; foe_del(F.idx); m = msg();
@@ -56,7 +57,7 @@ static void fg_draw(Scene *s) {
     if (P.worn[0]) d_spr(icon_of(weapon()), 410, 96), d_text12(430, 99, fm("%s 熟練%ld", gear_name(&P.equip[0]), wlv()), 4); d_win(400, 128, 240, 126); if (F.ph != NOTES && F.ph != SPOILS) list(412, 138, 216, 6, 6, cmd_row, 0, &F.c, F.ph == CMD); d_win(400, 254, 240, 146); n = 0; t = "";
     switch (F.ph) { u8 a[3], b[3]; case TECHS: n = techs(v); t = TECH[weapon()][v[MIN(F.sc.i, n - 1)]].desc; break; case SPELLS: n = spells(a, b); t = SPELL[a[MIN(F.sc.i, n - 1)]].desc; break; case ITEMS: n = bitems(); t = ITEM[bitem(MIN(F.sc.i, n - 1))].desc; break; case TARGET: t = "左右で相手を選んでください。"; break;
         case CMD: switch (F.c.i) { case 0: t = fm("%sの攻撃。%s", KIND[weapon()], KIND_DESC[weapon()]); break; case 1: t = "熟練度でひらめいた技を使う。"; break; case 2: t = "お守りの核にこめられた魔法を使う。"; break; case 3: t = "道具を使う。"; break; case 4: t = "かならず先に動き、被害を4割におさえる。MPも少しもどる。"; break; default: t = B.boss ? "ぬしからは逃げられない。" : "戦いから離れる。速いほど成功しやすい。"; } }
-    if (n) list(412, 264, 212, 5, n, sub_row, 0, &F.sc, 1), d_para12(412, 362, 36, t, 8); else d_para(412, 266, 27, t, 4);
+    if (n) list(412, 264, 212, SUBROWS, n, sub_row, 0, &F.sc, 1), d_para12(412, 362, 36, t, 8); else d_para(412, 266, 27, t, 4);
     for (i = 0; i < F.np; i++) { const Pop *p = &F.pop[i]; y = p->y - (p->t < 10 ? p->t * 2 : 20) + (p->t > 10 && p->t < 14 ? 3 : 0); d_texto(p->x - tw(p->s) / 2, y, p->s, p->c); }
     if (F.ph == SPOILS) { int h = 40 + 19 * F.ns; y = 150 - h / 2; d_win(16, y, 368, h); d_title(28, y - 8, "勝利！"); for (k = 0; k < F.ns; k++) if (tw(F.sp[k]) > 340) d_text12(32, y + 18 + k * 19, F.sp[k], 4); else d_text(32, y + 16 + k * 19, F.sp[k], 4); if (BLINK(20)) d_text(360, y + h - 20, "▼", 8); } }
 static void fg_fin(Scene *s) { (void)s; spoils_free(); }

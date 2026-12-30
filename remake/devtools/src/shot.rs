@@ -76,3 +76,16 @@ pub fn monkey(n: u32) {
     assert_eq!(r.g.g.p.name, "あ".repeat(8));
     let b = r.g.take_out().into_iter().find_map(|o| match o { Out::Save(0, b) => Some(b), _ => None }).unwrap(); assert_eq!(save::decode::<Player>(&b).unwrap().name.chars().count(), 8);
 }
+/// 一覧が窓より長くても、カーソルの行はいつも見えている
+#[cfg(test)]
+#[test] fn 長い一覧はカーソルについて送られる() {
+    // 選ばれている行の地の色(6)が、一覧の窓の中にあるか
+    let lit = |r: &mut R, x: usize, y: usize, w: usize, h: usize| { r.g.draw(&mut r.f); (y..y + h).any(|yy| (x..x + w).filter(|xx| r.f.px[yy * W as usize + xx] == 6).count() > w * 2 / 3) };
+    let mut v = veteran(); for c in v.cores.iter_mut() { *c = [2; 5]; } for k in 0..15 { v.bag.push(Gear::new(SWORD, k % 7 + 1)); }
+    let mut n = v.items.iter().filter(|n| **n > 0).count(); for i in v.items.iter_mut().filter(|n| **n == 0) { *i = 1; n += 1; }
+    let open = |v: &Player| { let mut r = R { g: Game::new(1, [Some(save::encode(v)), None, None, None]), f: Frame::new(), dir: String::new() }; r.run("..xx."); r };
+    for (keys, n) in [("sxdx", 1 + N_CORES * 5), ("sxx", 15)] { let mut r = open(&v); r.run(keys); for k in 0..n + 2 { assert!(lit(&mut r, 384, 36, 236, 162), "{keys} {k}"); r.run("d"); } r.run("u"); for k in 0..n { assert!(lit(&mut r, 384, 36, 236, 162), "{keys} 戻り{k}"); r.run("u"); } for c in "rrrrlllrlr".chars() { r.run(&c.to_string()); assert!(lit(&mut r, 384, 36, 236, 162), "{keys} {c}"); } }
+    // 戦闘中の道具
+    let mut r = open(&v); r.run("uxxx"); let mut dv = Dive::new(0, &mut r.g.g.p, &mut r.g.g.rng); let (d, x, y) = [('r', 1, 0), ('l', -1, 0), ('d', 0, 1), ('u', 0, -1)].into_iter().map(|(c, a, b)| (c, dv.x + a, dv.y + b)).find(|(_, a, b)| dv.tile(*a, *b) != WALL).unwrap(); dv.foes.clear(); dv.foes.push(Foe { x, y, ox: x, oy: y, sp: GREEN, var: 0, awake: true, boss: false, mates: vec![], duel: None }); r.g.g.dive = Some(dv);
+    r.run(&format!("{d}..........")); r.run("dddx"); for k in 0..n { assert!(lit(&mut r, 412, 264, 212, 90), "道具 {k}"); r.run("d"); }
+}
