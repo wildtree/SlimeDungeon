@@ -10,24 +10,37 @@ use std::{num::NonZeroU32, path::{Path, PathBuf}, rc::Rc, sync::mpsc::{channel, 
 use winit::{application::ApplicationHandler, dpi::PhysicalSize, event::{ElementState, WindowEvent}, event_loop::{ActiveEventLoop, ControlFlow, EventLoop}, keyboard::{KeyCode, PhysicalKey}, window::{Fullscreen, Icon, Window, WindowId}};
 type Surf = softbuffer::Surface<Rc<Window>, Rc<Window>>;
 const TICK: Duration = Duration::from_nanos(16_666_667);
-struct App { game: Game, frame: Frame, win: Option<(Rc<Window>, Surf)>, down: [bool; 16], tap: [bool; 16], alt: bool, next: Instant, audio: audio::Audio, applied: (bool, u8), shown: Vec<u8>, pal: [u16; 16], dirty: bool, scaler: screen::Scaler, /** ファイルを選ぶ窓を出している間、その答えを待つ */ picking: Option<Receiver<Option<PathBuf>>>, tales: Vec<(String, Vec<u8>)>, #[cfg(feature = "gamepad")] pad: Option<gilrs::Gilrs>, #[cfg(feature = "gamepad")] awake: awake::Awake }
+struct App { game: Game, frame: Frame, win: Option<(Rc<Window>, Surf)>, down: [bool; 16], tap: [bool; 16], alt: bool, next: Instant, audio: audio::Audio, applied: (bool, u8), shown: Vec<u8>, pal: [u16; 16], dirty: bool, scaler: screen::Scaler, /** ファイルを選ぶ窓を出している間、その答えを待つ */ picking: Option<Receiver<Option<PathBuf>>>, tales: Vec<(String, Vec<u8>)>, #[cfg(feature = "gamepad")] pad: Option<gilrs::Gilrs>, #[cfg(feature = "gamepad")] awake: awake::Awake, #[cfg(feature = "gamepad")] gate: Gate }
 /// 0-3:上下左右 4:決定 5:取消 6:手帳 7:補助。同じ働きの鍵が二つあっても取り違えないよう別々に覚える
 fn slot(k: KeyCode) -> Option<usize> { Some(match k { KeyCode::ArrowUp => 0, KeyCode::ArrowDown => 1, KeyCode::ArrowLeft => 2, KeyCode::ArrowRight => 3, KeyCode::KeyX => 4, KeyCode::KeyZ => 5, KeyCode::KeyS => 6, KeyCode::KeyA => 7, KeyCode::Numpad8 => 8, KeyCode::Numpad2 => 9, KeyCode::Numpad4 => 10, KeyCode::Numpad6 => 11, KeyCode::Enter | KeyCode::NumpadEnter => 12, KeyCode::Escape | KeyCode::Backspace => 13, KeyCode::Space => 14, KeyCode::Tab => 15, _ => return None }) }
+/// ゲームパッドは、窓が前にないときも読めてしまうので、そのあいだは通さない
+#[cfg(feature = "gamepad")] #[derive(Default)] struct Gate { focus: bool, /** 前に出たときに押されていたものを、いちど離すまで待つ */ wait: bool }
+#[cfg(feature = "gamepad")] fn bits(k: &Keys) -> [bool; 8] { [k.up, k.down, k.left, k.right, k.ok, k.cancel, k.menu, k.sub] }
+#[cfg(feature = "gamepad")] fn merge(a: Keys, b: Keys) -> Keys { Keys { up: a.up || b.up, down: a.down || b.down, left: a.left || b.left, right: a.right || b.right, ok: a.ok || b.ok, cancel: a.cancel || b.cancel, menu: a.menu || b.menu, sub: a.sub || b.sub } }
+#[cfg(feature = "gamepad")] impl Gate {
+    fn focus(&mut self, on: bool) { self.wait = on && (self.wait || !self.focus); self.focus = on; }
+    fn pass(&mut self, k: Keys) -> Keys { if self.focus && self.wait && !bits(&k).contains(&true) { self.wait = false; } if self.focus && !self.wait { k } else { Keys::default() } }
+}
+#[cfg(all(test, feature = "gamepad"))] #[test] fn 窓が前にないとパッドは効かない() {
+    let ok = || Keys { ok: true, ..Keys::default() }; let mut g = Gate::default(); assert!(!g.pass(ok()).ok); g.focus(true); assert!(!g.pass(ok()).ok); g.pass(Keys::default()); assert!(g.pass(ok()).ok);
+    g.focus(false); assert!(!g.pass(ok()).ok); g.pass(Keys::default()); g.focus(true); assert!(!g.pass(ok()).ok); g.focus(true); g.pass(Keys::default()); assert!(g.pass(ok()).ok);
+}
 impl App {
     fn new() -> Self {
         let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| (d.as_nanos() >> 10) as u32);
         let mut game = Game::new(seed, files::load()); game.g.can_pick = pick::available(); game.g.can_open = true; let tales = files::scenarios(); game.scenarios(tales.clone());
-        App { game, picking: None, tales, frame: Frame::new(), win: None, down: [false; 16], tap: [false; 16], alt: false, next: Instant::now(), audio: audio::Audio::new(), applied: (false, 0), shown: vec![], pal: [0; 16], dirty: true, scaler: Default::default(), #[cfg(feature = "gamepad")] pad: gilrs::Gilrs::new().ok(), #[cfg(feature = "gamepad")] awake: Default::default() }
+        App { game, picking: None, tales, frame: Frame::new(), win: None, down: [false; 16], tap: [false; 16], alt: false, next: Instant::now(), audio: audio::Audio::new(), applied: (false, 0), shown: vec![], pal: [0; 16], dirty: true, scaler: Default::default(), #[cfg(feature = "gamepad")] pad: gilrs::Gilrs::new().ok(), #[cfg(feature = "gamepad")] awake: Default::default(), #[cfg(feature = "gamepad")] gate: Gate::default() }
     }
     fn keys(&mut self) -> Keys {
         let v: Vec<bool> = (0..16).map(|i| self.down[i] || self.tap[i]).collect(); self.tap = [false; 16];
-        #[allow(unused_mut)] let mut k = Keys { up: v[0] || v[8], down: v[1] || v[9], left: v[2] || v[10], right: v[3] || v[11], ok: v[4] || v[12] || v[14], cancel: v[5] || v[13], menu: v[6] || v[15], sub: v[7] };
-        #[cfg(feature = "gamepad")] if let Some(g) = &mut self.pad { use gilrs::{Axis, Button as B, EventType as E};
+        let keys = Keys { up: v[0] || v[8], down: v[1] || v[9], left: v[2] || v[10], right: v[3] || v[11], ok: v[4] || v[12] || v[14], cancel: v[5] || v[13], menu: v[6] || v[15], sub: v[7] };
+        #[cfg(feature = "gamepad")] if let Some(g) = &mut self.pad { use gilrs::{Axis, Button as B, EventType as E}; self.gate.focus(self.win.as_ref().is_some_and(|w| w.0.has_focus()));
             // 傾きっぱなしのスティックの細かなゆれは、操作に数えない
-            let mut used = false; while let Some(e) = g.next_event() { used |= match e.event { E::ButtonPressed(..) | E::ButtonReleased(..) => true, E::AxisChanged(_, v, _) => v.abs() > 0.5, _ => false }; } self.awake.tick(used, Instant::now());
+            let mut used = false; while let Some(e) = g.next_event() { used |= match e.event { E::ButtonPressed(..) | E::ButtonReleased(..) => true, E::AxisChanged(_, v, _) => v.abs() > 0.5, _ => false }; } self.awake.tick(used && self.gate.focus, Instant::now()); let mut k = Keys::default();
             for (_, p) in g.gamepads() { let (x, y) = (p.value(Axis::LeftStickX), p.value(Axis::LeftStickY)); let h = |b| p.is_pressed(b);
-            k.up |= h(B::DPadUp) || y > 0.5 && y > x.abs(); k.down |= h(B::DPadDown) || y < -0.5 && -y > x.abs(); k.left |= h(B::DPadLeft) || x < -0.5 && -x >= y.abs(); k.right |= h(B::DPadRight) || x > 0.5 && x >= y.abs(); k.ok |= h(B::South); k.cancel |= h(B::East); k.menu |= h(B::North) || h(B::Start); k.sub |= h(B::West) || h(B::LeftTrigger); } }
-        k
+            k.up |= h(B::DPadUp) || y > 0.5 && y > x.abs(); k.down |= h(B::DPadDown) || y < -0.5 && -y > x.abs(); k.left |= h(B::DPadLeft) || x < -0.5 && -x >= y.abs(); k.right |= h(B::DPadRight) || x > 0.5 && x >= y.abs(); k.ok |= h(B::South); k.cancel |= h(B::East); k.menu |= h(B::North) || h(B::Start); k.sub |= h(B::West) || h(B::LeftTrigger); }
+            return merge(keys, self.gate.pass(k)); }
+        keys
     }
     fn tick(&mut self, el: &ActiveEventLoop) {
         let k = self.keys(); self.game.tick(k); let mut last: [Option<Vec<u8>>; 4] = Default::default(); let mut gone = [false; 4];
