@@ -158,8 +158,8 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback {
             dirty |= pad.takeChanged();
         }
         // 押した手ごたえ。端末の「タップ時の振動」がオフなら鳴らない
-        if ((feel & TouchPad.DIRS) != 0) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-        else if (feel != 0) performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+        // (CLOCK_TICK はとても弱く、まったく震えない端末もあるので、十字キーもボタンと同じにする)
+        if (feel != 0) performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
         return true;
     }
 
