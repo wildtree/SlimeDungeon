@@ -1,0 +1,6 @@
+target/
+/dist/
+# 署名の鍵と設定
+*.keystore
+*.jks
+/android/signing.properties

@@ -1,0 +1,3 @@
+# Linuxで読むものは、Windowsで取り出しても改行をLFのままにする
+*.sh text eol=lf
+*.desktop text eol=lf

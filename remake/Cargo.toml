@@ -1,0 +1,12 @@
+[workspace]
+resolver = "2"
+members = ["core", "desktop", "devtools", "android", "web"]
+default-members = ["desktop"]
+
+[profile.dev]
+opt-level = 1
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true

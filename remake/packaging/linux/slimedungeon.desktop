@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Slime Dungeon
+Name[ja]=スライムダンジョン
+GenericName=Role Playing Game
+GenericName[ja]=ロールプレイングゲーム
+Comment=A relaxed dungeon crawl where every monster is a slime
+Comment[ja]=町と一画面ダンジョンを行き来する、スライムだらけのゆるい冒険
+Exec=slimedungeon
+Icon=slimedungeon
+Terminal=false
+Categories=Game;RolePlaying;
+Keywords=slime;dungeon;rpg;
+StartupWMClass=slimedungeon

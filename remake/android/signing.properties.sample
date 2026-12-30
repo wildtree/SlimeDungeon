@@ -1,0 +1,10 @@
+# 配布用(--release)の署名の設定のひな形。
+# このファイルを同じフォルダに signing.properties という名前でコピーし、自分の鍵に合わせて書き換える。
+# signing.properties と鍵ファイル(*.keystore / *.jks)は .gitignore に入れてあるので、Git には入らない。
+#
+# keyStore は、このフォルダからの相対パスでも絶対パスでもよい(区切りは / でも \ でもよい)。
+# パスワードは env: に続けて環境変数の名前を書ける。空にすると、ビルドのときに聞かれる。
+keyStore=slimedungeon-upload.keystore
+keyAlias=upload
+storePass=env:SLIME_STORE_PASS
+keyPass=env:SLIME_KEY_PASS
