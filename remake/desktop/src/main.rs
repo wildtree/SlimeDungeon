@@ -1,6 +1,7 @@
 //! 窓・鍵盤・ゲームパッド・音・記録ファイル。遊びの中身はすべて slime_core にある。
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod files; mod pick; mod screen;
+#[cfg(feature = "gamepad")] mod awake;
 #[cfg(any(feature = "sound", test))] mod synth;
 #[cfg(feature = "sound")] mod audio;
 #[cfg(not(feature = "sound"))] mod audio { pub struct Audio; impl Audio { pub fn new() -> Self { Audio } pub fn song(&mut self, _: &'static str) {} pub fn se(&self, _: &'static str) {} pub fn vol(&mut self, _: u8, _: u8) {} } }
@@ -9,19 +10,22 @@ use std::{num::NonZeroU32, path::{Path, PathBuf}, rc::Rc, sync::mpsc::{channel, 
 use winit::{application::ApplicationHandler, dpi::PhysicalSize, event::{ElementState, WindowEvent}, event_loop::{ActiveEventLoop, ControlFlow, EventLoop}, keyboard::{KeyCode, PhysicalKey}, window::{Fullscreen, Icon, Window, WindowId}};
 type Surf = softbuffer::Surface<Rc<Window>, Rc<Window>>;
 const TICK: Duration = Duration::from_nanos(16_666_667);
-struct App { game: Game, frame: Frame, win: Option<(Rc<Window>, Surf)>, down: [bool; 16], tap: [bool; 16], alt: bool, next: Instant, audio: audio::Audio, applied: (bool, u8), shown: Vec<u8>, pal: [u16; 16], dirty: bool, scaler: screen::Scaler, /** ファイルを選ぶ窓を出している間、その答えを待つ */ picking: Option<Receiver<Option<PathBuf>>>, tales: Vec<(String, Vec<u8>)>, #[cfg(feature = "gamepad")] pad: Option<gilrs::Gilrs> }
+struct App { game: Game, frame: Frame, win: Option<(Rc<Window>, Surf)>, down: [bool; 16], tap: [bool; 16], alt: bool, next: Instant, audio: audio::Audio, applied: (bool, u8), shown: Vec<u8>, pal: [u16; 16], dirty: bool, scaler: screen::Scaler, /** ファイルを選ぶ窓を出している間、その答えを待つ */ picking: Option<Receiver<Option<PathBuf>>>, tales: Vec<(String, Vec<u8>)>, #[cfg(feature = "gamepad")] pad: Option<gilrs::Gilrs>, #[cfg(feature = "gamepad")] awake: awake::Awake }
 /// 0-3:上下左右 4:決定 5:取消 6:手帳 7:補助。同じ働きの鍵が二つあっても取り違えないよう別々に覚える
 fn slot(k: KeyCode) -> Option<usize> { Some(match k { KeyCode::ArrowUp => 0, KeyCode::ArrowDown => 1, KeyCode::ArrowLeft => 2, KeyCode::ArrowRight => 3, KeyCode::KeyX => 4, KeyCode::KeyZ => 5, KeyCode::KeyS => 6, KeyCode::KeyA => 7, KeyCode::Numpad8 => 8, KeyCode::Numpad2 => 9, KeyCode::Numpad4 => 10, KeyCode::Numpad6 => 11, KeyCode::Enter | KeyCode::NumpadEnter => 12, KeyCode::Escape | KeyCode::Backspace => 13, KeyCode::Space => 14, KeyCode::Tab => 15, _ => return None }) }
 impl App {
     fn new() -> Self {
         let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| (d.as_nanos() >> 10) as u32);
         let mut game = Game::new(seed, files::load()); game.g.can_pick = pick::available(); game.g.can_open = true; let tales = files::scenarios(); game.scenarios(tales.clone());
-        App { game, picking: None, tales, frame: Frame::new(), win: None, down: [false; 16], tap: [false; 16], alt: false, next: Instant::now(), audio: audio::Audio::new(), applied: (false, 0), shown: vec![], pal: [0; 16], dirty: true, scaler: Default::default(), #[cfg(feature = "gamepad")] pad: gilrs::Gilrs::new().ok() }
+        App { game, picking: None, tales, frame: Frame::new(), win: None, down: [false; 16], tap: [false; 16], alt: false, next: Instant::now(), audio: audio::Audio::new(), applied: (false, 0), shown: vec![], pal: [0; 16], dirty: true, scaler: Default::default(), #[cfg(feature = "gamepad")] pad: gilrs::Gilrs::new().ok(), #[cfg(feature = "gamepad")] awake: Default::default() }
     }
     fn keys(&mut self) -> Keys {
         let v: Vec<bool> = (0..16).map(|i| self.down[i] || self.tap[i]).collect(); self.tap = [false; 16];
         #[allow(unused_mut)] let mut k = Keys { up: v[0] || v[8], down: v[1] || v[9], left: v[2] || v[10], right: v[3] || v[11], ok: v[4] || v[12] || v[14], cancel: v[5] || v[13], menu: v[6] || v[15], sub: v[7] };
-        #[cfg(feature = "gamepad")] if let Some(g) = &mut self.pad { use gilrs::{Axis, Button as B}; while g.next_event().is_some() {} for (_, p) in g.gamepads() { let (x, y) = (p.value(Axis::LeftStickX), p.value(Axis::LeftStickY)); let h = |b| p.is_pressed(b);
+        #[cfg(feature = "gamepad")] if let Some(g) = &mut self.pad { use gilrs::{Axis, Button as B, EventType as E};
+            // 傾きっぱなしのスティックの細かなゆれは、操作に数えない
+            let mut used = false; while let Some(e) = g.next_event() { used |= match e.event { E::ButtonPressed(..) | E::ButtonReleased(..) => true, E::AxisChanged(_, v, _) => v.abs() > 0.5, _ => false }; } self.awake.tick(used, Instant::now());
+            for (_, p) in g.gamepads() { let (x, y) = (p.value(Axis::LeftStickX), p.value(Axis::LeftStickY)); let h = |b| p.is_pressed(b);
             k.up |= h(B::DPadUp) || y > 0.5 && y > x.abs(); k.down |= h(B::DPadDown) || y < -0.5 && -y > x.abs(); k.left |= h(B::DPadLeft) || x < -0.5 && -x >= y.abs(); k.right |= h(B::DPadRight) || x > 0.5 && x >= y.abs(); k.ok |= h(B::South); k.cancel |= h(B::East); k.menu |= h(B::North) || h(B::Start); k.sub |= h(B::West) || h(B::LeftTrigger); } }
         k
     }

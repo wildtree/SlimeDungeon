@@ -59,8 +59,9 @@ depends=$(cd "$work/src" && dpkg-shlibdeps -O "$pkg/usr/bin/slimedungeon" | sed 
 [ -n "$depends" ] || { echo "依存ライブラリを調べられませんでした" >&2; exit 1; }
 # 起動してから読み込むもの: 鍵盤の配列と、WaylandかX11
 depends="$depends, libxkbcommon0, libwayland-client0 | libx11-6"
+# xdg-utils: ゲームパッドで遊んでいる間、画面を消させないため
 # ALSAだけに出す作りなので、PulseAudioやPipeWireへの橋渡しも勧める(ふつうのデスクトップには最初から入っている)
-recommends="libasound2-plugins | pipewire-alsa, libwayland-client0, libx11-6, libx11-xcb1, libxcursor1, libxi6, libxkbcommon-x11-0"
+recommends="libasound2-plugins | pipewire-alsa, libwayland-client0, libx11-6, libx11-xcb1, libxcursor1, libxi6, libxkbcommon-x11-0, xdg-utils"
 
 cat > "$pkg/DEBIAN/control" <<EOF
 Package: slimedungeon

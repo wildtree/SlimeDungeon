@@ -175,10 +175,24 @@
   for (const n of ["pointerup", "pointercancel"]) screen.addEventListener(n, e => { pad.up(e.pointerId); unlock(); });
   screen.addEventListener("contextmenu", e => e.preventDefault());
 
+  // ------------------------------------------------------------ 画面を消させない
+  // ゲームパッドの操作は「触っている」と数えてもらえず、遊んでいても画面が消える。最後の操作から5分は止めておく。
+  // httpsか localhost でないと使えない。裏に回ると勝手に放されるので、毎コマ見て取り直す
+  let wake = null, asking = false, active = -Infinity;
+  function awake(used) {
+    const t = performance.now(); if (used) active = t; if (!navigator.wakeLock || asking) return;
+    const want = !document.hidden && t - active < 300000;
+    if (want && !wake) {
+      asking = true;
+      navigator.wakeLock.request("screen").then(l => { wake = l; l.addEventListener("release", () => { if (wake === l) wake = null; }); })
+        .catch(() => { /* 電池が少ないときなどは断られる。あとでまた頼む */ }).finally(() => setTimeout(() => { asking = false; }, 1000));
+    } else if (!want && wake) { const l = wake; wake = null; l.release().catch(() => {}); }
+  }
+
   // ------------------------------------------------------------ 毎秒60回
   let last = 0, owed = 0;
   function step() {
-    let k = tap | pad.take() | gamepads(); tap = 0; for (const c of keys) k |= 1 << CODE[c];
+    let k = tap | pad.take() | gamepads(); tap = 0; for (const c of keys) k |= 1 << CODE[c]; awake(k !== 0);
     const n = w.tick(k); if (!n) return;
     const p = w.ev(), b = new Uint8Array(w.memory.buffer, p, n).slice(), v = new DataView(b.buffer);
     for (let i = 0; i < n;) { const len = v.getUint32(i + 4, true), d = b.subarray(i + 8, i + 8 + len); if (b[i] <= 3) sound(b[i], b[i + 1], b[i + 2]); else if (b[i] === 4) store(b[i + 1], d); else if (b[i] === 5) erase(b[i + 1]); else if (b[i] === 6) keepTale(d); else if (b[i] === 7) dropTale(d); else pickTale(); i += 8 + len; }
