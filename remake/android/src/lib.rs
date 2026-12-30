@@ -29,10 +29,15 @@ pub unsafe extern "system" fn Java_jp_wildtree_android_apps_slimedungeon_Native_
     let mut a = lock(&APP); if a.is_some() { return; }
     std::env::set_var("SLIME_DUNGEON_DATA", String::from_utf8_lossy(bytes(env, dir)).as_ref());
     let (tx, rx) = channel(); *lock(&SOUND) = Some((Synth::new(rate as u32), rx));
-    let mut game = Game::new(seed as u32, files::load()); game.g.touch = true;
+    let mut game = Game::new(seed as u32, files::load()); game.g.touch = true; game.g.can_pick = true; game.scenarios(files::scenarios());
     *a = Some(App { game, frame: Frame::new(), shown: vec![], pal: [0; 16], tx, song: "", vol: (255, 255) });
 }
-/// 1/60秒進める。戻り値 1:おわる 2:記録できなかった
+/// もらったシナリオのファイルを検査して加える(結果はゲームの画面に出る)。len: 中身の長さ
+#[no_mangle]
+pub unsafe extern "system" fn Java_jp_wildtree_android_apps_slimedungeon_Native_scenario(env: Env, _: Obj, buf: Obj, len: i32) {
+    let b = bytes(env, buf); let b = b[..(len.max(0) as usize).min(b.len())].to_vec(); if let Some(a) = lock(&APP).as_mut() { a.game.import(b); }
+}
+/// 1/60秒進める。戻り値 1:おわる 2:記録できなかった 4:シナリオのファイルを選んでもらう
 #[no_mangle]
 pub extern "system" fn Java_jp_wildtree_android_apps_slimedungeon_Native_tick(_: Env, _: Obj, k: i32) -> i32 {
     let mut g = lock(&APP); let Some(a) = g.as_mut() else { return 0 }; let b = |n: i32| k >> n & 1 != 0; let mut ret = 0;
@@ -40,7 +45,8 @@ pub extern "system" fn Java_jp_wildtree_android_apps_slimedungeon_Native_tick(_:
     for o in a.game.take_out() { match o {
         Out::Se(s) => { let _ = a.tx.send(Cmd::Se(s)); }
         Out::Save(n, b) => if files::store(n, &b).is_err() { ret |= 2; },
-        Out::Delete(n) => files::delete(n), Out::Quit => ret |= 1 } }
+        Out::Delete(n) => files::delete(n), Out::Quit => ret |= 1,
+        Out::KeepScenario(n, b) => if files::keep_scenario(&n, &b).is_err() { ret |= 2; }, Out::DropScenario(n) => { let _ = files::drop_scenario(&n); } Out::PickScenario => ret |= 4, Out::OpenFolder => {} } }
     if a.song != a.game.g.song { a.song = a.game.g.song; let _ = a.tx.send(Cmd::Song(a.song)); }
     let v = (a.game.g.opt.bgm, a.game.g.opt.se); if a.vol != v { a.vol = v; let _ = a.tx.send(Cmd::Vol(v.0, v.1)); }
     if ret & 1 != 0 { *g = None; *lock(&SOUND) = None; } ret

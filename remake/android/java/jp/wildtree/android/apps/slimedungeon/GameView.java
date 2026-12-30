@@ -1,6 +1,5 @@
 package jp.wildtree.android.apps.slimedungeon;
 
-import android.app.Activity;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Insets;
@@ -29,7 +28,7 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback {
     /** 横画面で左右それぞれに取る幅の下限(親指で押せる大きさ)と、縦画面のパッドの上限 */
     private static final float SIDE_DP = 136, PAD_MAX_DP = 460;
 
-    private final Activity act;
+    private final MainActivity act;
     private final TouchPad pad = new TouchPad();
     private final RectF screen = new RectF();
     private final Rect safe = new Rect();
@@ -41,7 +40,7 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback {
     private boolean resumed, surface;
     private Loop loop;
 
-    GameView(Activity a) {
+    GameView(MainActivity a) {
         super(a);
         act = a;
         setFocusable(true);
@@ -188,6 +187,7 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback {
                     synchronized (lock) { keys = keyHeld | keyTap | stick | pad.take(); keyTap = 0; }
                     int r = Native.tick(keys);
                     if ((r & Native.SAVE_FAILED) != 0) act.runOnUiThread(() -> Toast.makeText(act, "記録できませんでした。空き容量を確かめてください。", Toast.LENGTH_LONG).show());
+                    if ((r & Native.PICK) != 0) act.runOnUiThread(act::pickScenario);
                     if ((r & Native.QUIT) != 0) { act.runOnUiThread(act::finishAndRemoveTask); return; }
                 }
                 if (next <= now) next = now + TICK;     // 大きく遅れたら追いかけない

@@ -1,6 +1,9 @@
 package jp.wildtree.android.apps.slimedungeon;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.InputDevice;
@@ -10,7 +13,9 @@ import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.widget.Toast;
 
+import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 
@@ -61,6 +66,41 @@ public final class MainActivity extends Activity {
     public void onWindowFocusChanged(boolean has) {
         super.onWindowFocusChanged(has);
         if (has) hideBars(); else view.releaseAll();
+    }
+
+    private static final int PICK_SCENARIO = 1, MAX_SCENARIO = 60_000;
+
+    /** シナリオのファイルを選んでもらう。端末の「ファイル」の画面を借りるので、権限は要らない。 */
+    @SuppressWarnings("deprecation")
+    void pickScenario() {
+        try {
+            startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK_SCENARIO);
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, "ファイルを選ぶ画面が、この端末にありません", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != PICK_SCENARIO || result != RESULT_OK || data == null || data.getData() == null) return;
+        Uri uri = data.getData();
+        // 置き場所によっては読むのに時間がかかるので、画面を止めない
+        new Thread(() -> {
+            // 大きすぎるものは、上限を1バイトこえたところで読むのをやめて、検査ではじく
+            byte[] b = new byte[MAX_SCENARIO + 1];
+            int n = 0;
+            try (InputStream in = getContentResolver().openInputStream(uri)) {
+                if (in == null) throw new java.io.IOException();
+                for (int k; n < b.length && (k = in.read(b, n, b.length - n)) >= 0; ) n += k;
+            } catch (java.io.IOException | RuntimeException e) {
+                runOnUiThread(() -> Toast.makeText(this, "ファイルを読めませんでした", Toast.LENGTH_LONG).show());
+                return;
+            }
+            ByteBuffer d = ByteBuffer.allocateDirect(b.length);
+            d.put(b, 0, n);
+            Native.scenario(d, n);
+        }).start();
     }
 
     @SuppressWarnings("deprecation")

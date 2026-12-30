@@ -39,8 +39,9 @@ macro_rules! bin_struct { ($(#[$a:meta])* $n:ident { $($(#[$fa:meta])* $f:ident 
 } }
 
 const MAGIC: &[u8; 4] = b"SLD2";
-pub const VERSION: u16 = 1;
-fn sum(b: &[u8]) -> u32 { b.iter().fold(0x811c_9dc5u32, |h, x| (h ^ *x as u32).wrapping_mul(0x0100_0193)) }
+/// 2: 記録の最後にシナリオの分(player の ex)が付いた。1も読める
+pub const VERSION: u16 = 2;
+pub fn sum(b: &[u8]) -> u32 { b.iter().fold(0x811c_9dc5u32, |h, x| (h ^ *x as u32).wrapping_mul(0x0100_0193)) }
 pub fn encode<T: Bin>(v: &T) -> Vec<u8> {
     let mut b = Vec::new(); v.w(&mut b);
     let mut o = Vec::from(&MAGIC[..]); VERSION.w(&mut o); sum(&b).w(&mut o); o.extend(b); o
@@ -48,7 +49,7 @@ pub fn encode<T: Bin>(v: &T) -> Vec<u8> {
 /// 壊れたファイルや知らない版なら None
 pub fn decode<T: Bin>(d: &[u8]) -> Option<T> {
     let mut r = Rd(d);
-    if r.take(4)? != MAGIC || u16::r(&mut r)? != VERSION { return None; }
+    if r.take(4)? != MAGIC || !(1..=VERSION).contains(&u16::r(&mut r)?) { return None; }
     let s = u32::r(&mut r)?; if sum(r.0) != s { return None; }
     let v = T::r(&mut r)?; if r.0.is_empty() { Some(v) } else { None }
 }

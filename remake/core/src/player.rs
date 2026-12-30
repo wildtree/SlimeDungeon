@@ -1,5 +1,5 @@
 //! 冒険者。装備・核・特性・称号・料理の効果を Mods に合算し、Derived(実際の強さ)を作る。
-use crate::{bin_struct, data::*, quest::Quest, rng::Rng};
+use crate::{bin_struct, data::*, quest::Quest, rng::Rng, scenario::{Medal, Tail}};
 use alloc::{format, string::{String, ToString}, vec, vec::Vec};
 
 bin_struct!(#[derive(PartialEq)] Gear { kind: u8, tier: u8, plus: u8, affix: u8, cores: Vec<Option<(u8, u8)>> });
@@ -79,6 +79,7 @@ bin_struct!(Player {
     quests: Vec<Quest>, quest_done: i32, rescued: i32,
     titles: [bool; N_TITLES], title: u8,
     sleeps: i32, faints: i32, dives: i32, steps: i32, blasts: i32, play: i32, in_dive: bool, seed: u32, best_dmg: i32,
+    /** シナリオと勲章。前の版の記録にはないので、必ず最後に置く */ ex: Tail,
 });
 
 pub fn exp_need(lv: i32) -> i32 { 14 + lv * 10 + lv * lv * 3 + lv * lv * lv / 4 }
@@ -97,12 +98,15 @@ impl Player {
             mastery: [0; 5], perks: vec![], pending_lv: 0, equip: [None, Some(Gear::new(ARMOR, 0)), Some(Gear::new(CHARM, 0))], bag: vec![],
             items: [0; N_ITEMS], bag_size: 8, cores: [[0; 5]; N_CORES], core_seen: [false; N_CORES], ore: [0; 8], ore_seen: [false; 8], goo: 0, gem: 0, herb: [0; 3],
             kills: [0; N_SPECIES], shiny: 0, boss: [0; 9], abyss: 0, cleared: false, town: [1; 5], omens: [0; N_DUNGEONS], meal: 0, meal_ready: 0,
-            quests: vec![], quest_done: 0, rescued: 0, titles: [false; N_TITLES], title: 0, sleeps: 0, faints: 0, dives: 0, steps: 0, blasts: 0, play: 0, in_dive: false, seed: r.next(), best_dmg: 0,
+            quests: vec![], quest_done: 0, rescued: 0, titles: [false; N_TITLES], title: 0, sleeps: 0, faints: 0, dives: 0, steps: 0, blasts: 0, play: 0, in_dive: false, seed: r.next(), best_dmg: 0, ex: Tail::default(),
         };
         p.titles[0] = true; p.items[POTION] = 3; p.items[RETURN] = 1;
         p.equip[2].as_mut().unwrap().cores[0] = Some((GREEN as u8, 1)); p.core_seen[0] = true;
         let d = p.derived(); p.hp = d.maxhp; p.mp = d.maxmp; p
     }
+    /// シナリオの称号を名のっていれば、その勲章
+    pub fn worn(&self) -> Option<&Medal> { self.ex.0.medals.get(self.ex.0.wear.wrapping_sub(1)) }
+    pub fn title_name(&self) -> &str { match self.worn() { Some(m) => &m.award.name, None => TITLE[self.title as usize].0 } }
     pub fn has(&self, perk: u8) -> bool { self.perks.contains(&perk) }
     pub fn weapon(&self) -> u8 { self.equip[0].as_ref().map_or(SWORD, |g| g.kind) }
     pub fn wlv(&self) -> i32 { mastery_lv(self.mastery[self.weapon() as usize]) }
@@ -127,9 +131,9 @@ impl Player {
             if slot < 2 { for (k, l) in g.cores.iter().flatten() { Self::core_mod(&mut m, *k as usize, *l as i32, slot == 0); } }
         } }
         for p in &self.perks { match p { 0 => m.heal += 50, 1 => m.sight += 2, 2 => m.stealth += 2, 3 => m.double += 15, 5 => m.mp_kill += 2, 7 => m.drop += 25, 8 => m.sell += 30, 10 => m.crit += 10, 11 => m.weak += 25, 13 => m.core += 50, _ => {} } }
-        match self.title { 0 => m.hp += 3, 1 => m.atk += 3, 2 => m.atk += 8, 3 => m.exp += 5, 4 => m.exp += 15, 5 => m.gold += 10, 6 => m.gold += 30, 7 => m.crit += 8, 8 | 9 => m.atk += 8, 10 => m.spd += 6, 11 => m.mag += 10, 12 => m.drop += 20, 13 => m.def += 8, 14 => m.core += 25, 15 => m.core += 15, 16 => m.res[1] += 25, 17 => m.hp += 10, 18 => m.def += 6,
+        if let Some(t) = self.worn() { t.award.apply(&mut m); } else { match self.title { 0 => m.hp += 3, 1 => m.atk += 3, 2 => m.atk += 8, 3 => m.exp += 5, 4 => m.exp += 15, 5 => m.gold += 10, 6 => m.gold += 30, 7 => m.crit += 8, 8 | 9 => m.atk += 8, 10 => m.spd += 6, 11 => m.mag += 10, 12 => m.drop += 20, 13 => m.def += 8, 14 => m.core += 25, 15 => m.core += 15, 16 => m.res[1] += 25, 17 => m.hp += 10, 18 => m.def += 6,
             19 | 20 => { let v = if self.title == 19 { 5 } else { 8 }; m.hp += v; m.mp += v; m.atk += v; m.def += v; m.mag += v }
-            21 => m.sell += 20, 22 => m.gold += 20, 23 => m.sight += 1, 24 => m.mp += 10, 25 => m.hp += 8, _ => {} }
+            21 => m.sell += 20, 22 => m.gold += 20, 23 => m.sight += 1, 24 => m.mp += 10, 25 => m.hp += 8, _ => {} } }
         match self.meal { 1 => m.hp += 15, 2 => m.atk += 12, 3 => m.mag += 12, 4 => { m.gold += 40; m.drop += 15 } 5 => m.regen += 2, 6 => { m.hp += 12; m.atk += 12; m.mag += 12; m.exp += 15 } _ => {} }
         m
     }

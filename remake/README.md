@@ -22,13 +22,23 @@ LinuxではALSAとudevの開発用ファイル(`libasound2-dev` `libudev-dev`)�
 | 移動・選択 | 矢印 / テンキー | 十字・左スティック |
 | 決定・調べる | X / Enter / Space | 下ボタン(A) |
 | 取消 | Z / Esc / Backspace | 右ボタン(B) |
-| 手帳(装備・道具・図鑑・設定) | S / Tab | 上ボタン(Y) / Start |
+| 手帳(装備・道具・図鑑・勲章・設定) | S / Tab | 上ボタン(Y) / Start |
 | 切替など | A | 左ボタン(X) / L |
 | 全画面 | F11 / Alt+Enter | (設定画面から) |
 
 記録は町で自動的に残ります。ダンジョンの途中で閉じると、次は町に帰ってきたところから始まります。
 
-記録の場所: Windows `%APPDATA%\WildTreeJP\SlimeDungeon2`、macOS `~/Library/Application Support/WildTreeJP/SlimeDungeon2`、Linux `~/.local/share/WildTreeJP/SlimeDungeon2`。Web版はブラウザの中です。環境変数 `SLIME_DUNGEON_DATA` で変えられます(Web版とAndroid版を除く)。前の版(C#)の記録とは別で、引き継ぎはありません。
+## シナリオ
+
+C級になると、ギルドの「シナリオに挑む」で、ひとつづきの物語に挑めます。はじめから五つ入っていて、クリアすると勲章と称号がもらえます。勲章は手帳の「勲章」で眺められます。
+
+人からもらったシナリオ(`.slsc`)は、同じ画面の「ファイルから追加する」で加えます。Windows・Mac・Linuxでは、窓にファイルを落とすか、「置き場所をひらく」で出るフォルダに入れてもかまいません(Linuxのファイル選択の窓には `zenity` か `kdialog` が要ります。ないときは項目が出ません)。付属のものも加えたものも、記録と同じ場所の `scenarios` に一つずつファイルで置かれます(Web版はブラウザの中)。インターネットから取ってくる働きはありません。
+
+自分で作るには [scenarios/README.md](scenarios/README.md) を読んでください。
+
+## 記録
+
+場所: Windows `%APPDATA%\WildTreeJP\SlimeDungeon2`、macOS `~/Library/Application Support/WildTreeJP/SlimeDungeon2`、Linux `~/.local/share/WildTreeJP/SlimeDungeon2`。Web版はブラウザの中です。環境変数 `SLIME_DUNGEON_DATA` で変えられます(Web版とAndroid版を除く)。前の版(C#)の記録とは別で、引き継ぎはありません。
 
 ## 配布用に作る
 
@@ -123,6 +133,8 @@ Google Play に更新版を出すときは、`android/Cargo.toml` の `version` 
 |---|---|
 | `core/` | 遊びのすべて。ルール・画面・絵・曲データ。`no_std`・整数のみ・外部ライブラリなし |
 | `core/src/data.rs` | スライム・装備・魔法・ダンジョンなどの数値表。調整はまずここ |
+| `core/src/scenario.rs` | シナリオの形式・検査・進行 |
+| `scenarios/` | 付属のシナリオの元の文章(ネタバレ)と、作り方 |
 | `desktop/` | 窓・キー・音・ファイルだけの薄い層(winit / softbuffer / cpal / gilrs) |
 | `android/` | Android版。`src/` が橋渡し(Rust)、`java/` が画面・パッド・音、`build.py` が組み立て |
 | `web/` | Web版。`src/` が橋渡し(Rust → WebAssembly)、`static/` が画面・パッド・音・記録、`build.py` が組み立て |
@@ -135,6 +147,8 @@ cargo test --workspace --release                     # 検査
 cargo run --release -p devtools -- sim 16            # 自動プレイで釣り合いを測る
 cargo run --release -p devtools -- monkey 12         # でたらめ操作で落ちないか
 cargo run --release -p devtools -- shot 出力先        # 全画面を画像(ppm)に
+cargo run --release -p devtools -- tales 出力先       # シナリオと勲章の画面を画像に
+cargo run --release -p devtools -- duels 12          # シナリオの決闘の勝率を測る
 ```
 
 絵を作り直すとき(Python + numpy + pillow): `tools/` で `gen_pics.py` `gen_slimes.py` `gen_map.py` を実行し、最後に `pack.py`。アプリの絵(`packaging/icons/`)は `gen_icons.py`(Pillowだけでよい)。

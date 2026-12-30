@@ -1,21 +1,22 @@
 //! 窓・鍵盤・ゲームパッド・音・記録ファイル。遊びの中身はすべて slime_core にある。
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-mod files; mod screen;
+mod files; mod pick; mod screen;
 #[cfg(any(feature = "sound", test))] mod synth;
 #[cfg(feature = "sound")] mod audio;
 #[cfg(not(feature = "sound"))] mod audio { pub struct Audio; impl Audio { pub fn new() -> Self { Audio } pub fn song(&mut self, _: &'static str) {} pub fn se(&self, _: &'static str) {} pub fn vol(&mut self, _: u8, _: u8) {} } }
 use slime_core::{gfx::{self, Frame, H, W}, save, ui::{Game, Keys, Options, Out}};
-use std::{num::NonZeroU32, rc::Rc, time::{Duration, Instant}};
+use std::{num::NonZeroU32, path::{Path, PathBuf}, rc::Rc, sync::mpsc::{channel, Receiver, TryRecvError}, time::{Duration, Instant}};
 use winit::{application::ApplicationHandler, dpi::PhysicalSize, event::{ElementState, WindowEvent}, event_loop::{ActiveEventLoop, ControlFlow, EventLoop}, keyboard::{KeyCode, PhysicalKey}, window::{Fullscreen, Icon, Window, WindowId}};
 type Surf = softbuffer::Surface<Rc<Window>, Rc<Window>>;
 const TICK: Duration = Duration::from_nanos(16_666_667);
-struct App { game: Game, frame: Frame, win: Option<(Rc<Window>, Surf)>, down: [bool; 16], tap: [bool; 16], alt: bool, next: Instant, audio: audio::Audio, applied: (bool, u8), shown: Vec<u8>, pal: [u16; 16], dirty: bool, scaler: screen::Scaler, #[cfg(feature = "gamepad")] pad: Option<gilrs::Gilrs> }
+struct App { game: Game, frame: Frame, win: Option<(Rc<Window>, Surf)>, down: [bool; 16], tap: [bool; 16], alt: bool, next: Instant, audio: audio::Audio, applied: (bool, u8), shown: Vec<u8>, pal: [u16; 16], dirty: bool, scaler: screen::Scaler, /** ファイルを選ぶ窓を出している間、その答えを待つ */ picking: Option<Receiver<Option<PathBuf>>>, tales: Vec<(String, Vec<u8>)>, #[cfg(feature = "gamepad")] pad: Option<gilrs::Gilrs> }
 /// 0-3:上下左右 4:決定 5:取消 6:手帳 7:補助。同じ働きの鍵が二つあっても取り違えないよう別々に覚える
 fn slot(k: KeyCode) -> Option<usize> { Some(match k { KeyCode::ArrowUp => 0, KeyCode::ArrowDown => 1, KeyCode::ArrowLeft => 2, KeyCode::ArrowRight => 3, KeyCode::KeyX => 4, KeyCode::KeyZ => 5, KeyCode::KeyS => 6, KeyCode::KeyA => 7, KeyCode::Numpad8 => 8, KeyCode::Numpad2 => 9, KeyCode::Numpad4 => 10, KeyCode::Numpad6 => 11, KeyCode::Enter | KeyCode::NumpadEnter => 12, KeyCode::Escape | KeyCode::Backspace => 13, KeyCode::Space => 14, KeyCode::Tab => 15, _ => return None }) }
 impl App {
     fn new() -> Self {
         let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| (d.as_nanos() >> 10) as u32);
-        App { game: Game::new(seed, files::load()), frame: Frame::new(), win: None, down: [false; 16], tap: [false; 16], alt: false, next: Instant::now(), audio: audio::Audio::new(), applied: (false, 0), shown: vec![], pal: [0; 16], dirty: true, scaler: Default::default(), #[cfg(feature = "gamepad")] pad: gilrs::Gilrs::new().ok() }
+        let mut game = Game::new(seed, files::load()); game.g.can_pick = pick::available(); game.g.can_open = true; let tales = files::scenarios(); game.scenarios(tales.clone());
+        App { game, picking: None, tales, frame: Frame::new(), win: None, down: [false; 16], tap: [false; 16], alt: false, next: Instant::now(), audio: audio::Audio::new(), applied: (false, 0), shown: vec![], pal: [0; 16], dirty: true, scaler: Default::default(), #[cfg(feature = "gamepad")] pad: gilrs::Gilrs::new().ok() }
     }
     fn keys(&mut self) -> Keys {
         let v: Vec<bool> = (0..16).map(|i| self.down[i] || self.tap[i]).collect(); self.tap = [false; 16];
@@ -26,10 +27,21 @@ impl App {
     }
     fn tick(&mut self, el: &ActiveEventLoop) {
         let k = self.keys(); self.game.tick(k); let mut last: [Option<Vec<u8>>; 4] = Default::default(); let mut gone = [false; 4];
-        for o in self.game.take_out() { match o { Out::Se(s) => self.audio.se(s), Out::Save(n, b) => { last[n] = Some(b); gone[n] = false; } Out::Delete(n) => { last[n] = None; gone[n] = true; } Out::Quit => el.exit() } }
+        for o in self.game.take_out() { match o { Out::Se(s) => self.audio.se(s), Out::Save(n, b) => { last[n] = Some(b); gone[n] = false; } Out::Delete(n) => { last[n] = None; gone[n] = true; } Out::Quit => el.exit(),
+            Out::KeepScenario(n, b) => if let Err(e) = files::keep_scenario(&n, &b) { eprintln!("シナリオを置けません: {n}: {e}"); }, Out::DropScenario(n) => if let Err(e) = files::drop_scenario(&n) { eprintln!("シナリオを消せません: {n}: {e}"); },
+            Out::OpenFolder => { self.unfull(); pick::open(&files::folder()); }
+            Out::PickScenario => if self.picking.is_none() { self.unfull(); let (tx, rx) = channel(); let w = self.handle(); std::thread::spawn(move || { let _ = tx.send(pick::pick(w)); }); self.picking = Some(rx); } } }
+        if let Some(rx) = &self.picking { match rx.try_recv() { Ok(p) => { self.picking = None; if let Some(p) = p { self.import(&p); } } Err(TryRecvError::Disconnected) => self.picking = None, Err(TryRecvError::Empty) => {} } }
         for n in 0..4 { if gone[n] { files::delete(n); } if let Some(b) = &last[n] { if let Err(e) = files::store(n, b) { eprintln!("記録できません: {e}"); if let Some((w, _)) = &self.win { w.set_title(&format!("スライムダンジョン ― 記録できません: {e}")); } } } }
         let o = &self.game.g.opt; self.audio.song(self.game.g.song); self.audio.vol(o.bgm, o.se); self.apply();
     }
+    fn import(&mut self, p: &Path) { self.game.import(files::read_scenario(p)); }
+    /// 置き場所の中身が変わっていたら読み直す
+    fn rescan(&mut self) { let v = files::scenarios(); if v != self.tales { self.tales = v.clone(); self.game.scenarios(v); } }
+    /// 全画面のままだと、ほかの窓が後ろに隠れるので外す
+    fn unfull(&mut self) { if self.game.g.opt.full { self.game.g.opt.full = false; self.apply(); } }
+    /// ファイルを選ぶ窓の親にする
+    fn handle(&self) -> isize { #[cfg(windows)] if let Some((w, _)) = &self.win { use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle}; if let Ok(RawWindowHandle::Win32(h)) = w.window_handle().map(|h| h.as_raw()) { return h.hwnd.get(); } } 0 }
     /// 設定の画面の大きさを窓に反映する
     fn apply(&mut self) {
         let o = &self.game.g.opt; let now = (o.full, o.scale); if now == self.applied { return; } let Some((w, _)) = &self.win else { return }; let old = self.applied; self.applied = now;
@@ -56,6 +68,7 @@ impl ApplicationHandler for App {
     fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, e: WindowEvent) {
         match e {
             WindowEvent::CloseRequested => el.exit(), WindowEvent::RedrawRequested => { self.dirty = true; self.paint(); } WindowEvent::Resized(_) => self.dirty = true,
+            WindowEvent::DroppedFile(p) => self.import(&p), WindowEvent::Focused(true) => self.rescan(),
             WindowEvent::Focused(false) => { self.down = [false; 16]; self.alt = false; } WindowEvent::ModifiersChanged(m) => self.alt = m.state().alt_key(),
             WindowEvent::KeyboardInput { event, is_synthetic: false, .. } => { let PhysicalKey::Code(k) = event.physical_key else { return }; let d = event.state == ElementState::Pressed;
                 if d && !event.repeat && (k == KeyCode::F11 || k == KeyCode::Enter && self.alt) { let o = &mut self.game.g.opt; o.full = !o.full; let _ = files::store(3, &save::encode::<Options>(o)); self.apply(); return; } if self.alt { return; }

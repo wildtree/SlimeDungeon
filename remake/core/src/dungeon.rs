@@ -1,12 +1,12 @@
 //! 一画面ダンジョンの生成と、歩く・見る・敵が動く処理。表示には依存しない。
-use crate::{data::*, player::*, quest, rng::Rng};
+use crate::{data::*, player::*, quest, rng::Rng, scenario};
 use alloc::{format, string::{String, ToString}, vec, vec::Vec};
 pub const N: i32 = 16;
 pub const FLOOR: u8 = 0; pub const WALL: u8 = 1; pub const HAZARD: u8 = 2; pub const DOWN: u8 = 3; pub const UP: u8 = 4;
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Obj { Chest, Mimic, BigChest, Opened, Herb(u8), Fountain, Dry, Stone, Lost }
+pub enum Obj { Chest, Mimic, BigChest, Opened, Herb(u8), Fountain, Dry, Stone, Lost, /** シナリオの探しもの: 依頼の番号, 見た目 */ Tale(u8, u8) }
 #[derive(Clone)]
-pub struct Foe { pub x: i32, pub y: i32, pub ox: i32, pub oy: i32, pub sp: usize, pub var: usize, pub awake: bool, pub boss: bool, pub mates: Vec<usize> }
+pub struct Foe { pub x: i32, pub y: i32, pub ox: i32, pub oy: i32, pub sp: usize, pub var: usize, pub awake: bool, pub boss: bool, pub mates: Vec<usize>, /** シナリオの決闘 */ pub duel: Option<usize> }
 #[derive(Clone, Debug)]
 pub enum Ev { Msg(String), Sfx(&'static str), Battle(usize, i32), /** 0:下り 1:町へ */ Stairs(u8), Ko, Warped }
 #[derive(Clone)]
@@ -63,9 +63,23 @@ impl Dive {
     pub fn enter(&mut self, floor: i32, p: &mut Player, r: &mut Rng) {
         self.floor = floor; self.seen = [false; 256]; self.objs.clear(); self.foes.clear(); self.boss_floor = is_boss_floor(self.d, floor); self.blessed = false;
         self.style = if self.d == 7 { ((floor - 1) / 5 % 4) as usize } else { DUNGEON[self.d].style };
-        quest::on_floor(p, self.d, floor); if self.d == 7 { p.abyss = p.abyss.max(floor); }
+        quest::on_floor(p, self.d, floor); scenario::on_floor(p, self.d, floor); if self.d == 7 { p.abyss = p.abyss.max(floor); }
         if self.boss_floor { self.gen_boss(p, r); } else { self.gen(p, r); }
+        self.place(p, r);
         self.ox = self.x; self.oy = self.y; self.look(p);
+    }
+    /// シナリオの探しものと決闘の相手を、まだ出ていなければこの階に置く。途中で依頼が出てきたときにも呼ぶ
+    pub fn place(&mut self, p: &Player, r: &mut Rng) {
+        let Some(run) = &p.ex.0.run else { return }; if self.boss_floor { return; }
+        for (i, q) in run.s.0.steps.iter().enumerate() {
+            let t = &q.task; if !run.open[i] || run.done[i] || t.d as usize != self.d || t.f != self.floor || !matches!(t.kind, scenario::T_FIND | scenario::T_DUEL) { continue; } let duel = t.kind == scenario::T_DUEL;
+            if self.foes.iter().any(|f| f.duel == Some(i)) || self.objs.iter().any(|o| matches!(o.2, Obj::Tale(k, _) if k as usize == i)) { continue; }
+            let d = self.route(self.x, self.y); let free = |k: &usize| { let (x, y) = (*k as i32 % N, *k as i32 / N); self.map[*k] == FLOOR && d[*k] >= 1 && self.at(x, y).is_none() && self.foe_at(x, y).is_none() };
+            // 決闘の相手は動かないので、道をふさがない所に立たせる
+            let all = distances(&self.map, self.x, self.y).iter().filter(|v| **v >= 0).count(); let open = |k: &usize| { let mut m = self.map; m[*k] = WALL; distances(&m, self.x, self.y).iter().filter(|v| **v >= 0).count() + 1 == all };
+            let v: Vec<usize> = (0..256).filter(free).collect(); let far: Vec<usize> = v.iter().copied().filter(|k| d[*k] >= 5 && (!duel || open(k))).collect(); let v = if far.is_empty() { v } else { far }; if v.is_empty() { continue; } let k = *r.pick(&v) as i32; let (x, y) = (k % N, k / N);
+            if duel { self.foes.push(Foe { x, y, ox: x, oy: y, sp: q.duel.as_ref().map_or(0, |u| u.sp), var: 0, awake: false, boss: true, mates: vec![], duel: Some(i) }); } else { self.objs.push((x, y, Obj::Tale(i as u8, t.a as u8))); }
+        }
     }
     /// 一歩動いた先。氷の床では止まるまで滑る。壁なら None
     pub fn slide(&self, x: i32, y: i32, dir: usize) -> Option<(i32, i32)> {
@@ -84,7 +98,7 @@ impl Dive {
         for (x, y) in [(4, 5), (11, 5), (4, 9), (11, 9)] { m[ix(x, y)] = WALL; if r.pct(50) { m[ix(x, y + 1)] = WALL; } }
         self.map = m; self.x = 7; self.y = 13; self.map[ix(7, 13)] = UP;
         let b = if self.d < 7 { self.d } else if self.floor == TRUE_BOSS_FLOOR { 7 } else { ((self.floor / 10 - 1) % 7) as usize };
-        self.foes.push(Foe { x: 7, y: 4, ox: 7, oy: 4, sp: BOSS0 + b, var: 0, awake: false, boss: true, mates: vec![] });
+        self.foes.push(Foe { x: 7, y: 4, ox: 7, oy: 4, sp: BOSS0 + b, var: 0, awake: false, boss: true, mates: vec![], duel: None });
     }
     fn gen(&mut self, p: &Player, r: &mut Rng) {
         let dg = &DUNGEON[self.d];
@@ -126,7 +140,7 @@ impl Dive {
             let n = match lv { 1 => r.weighted(&[75, 25]), 2..=5 => r.weighted(&[50, 40, 10]), 6..=14 => r.weighted(&[30, 40, 25, 5]), _ => r.weighted(&[18, 37, 30, 15]) };
             for _ in 0..n { let s = if r.pct(45) { sp } else { t[r.weighted(&w)].0 }; mates.push(s); }
         }
-        Foe { x, y, ox: x, oy: y, sp, var, awake: r.pct(45), boss: false, mates }
+        Foe { x, y, ox: x, oy: y, sp, var, awake: r.pct(45), boss: false, mates, duel: None }
     }
     pub fn sight(&self, p: &Player) -> i32 { (5 + p.mods().sight - if self.omen == 4 { 2 } else { 0 }).max(2) }
     fn clear_line(&self, x0: i32, y0: i32, x1: i32, y1: i32) -> bool {
@@ -148,7 +162,7 @@ impl Dive {
         let (nx, ny) = (self.x + dx, self.y + dy);
         if self.tile(nx, ny) == WALL { return ev; }
         if let Some(i) = self.foe_at(nx, ny) { let adv = if self.foes[i].awake || self.foes[i].boss { 0 } else { 1 }; ev.push(Ev::Battle(i, adv)); return ev; }
-        if let Some(o) = self.at(nx, ny) { if self.objs[o].2 == Obj::Mimic { self.objs.remove(o); self.foes.push(Foe { x: nx, y: ny, ox: nx, oy: ny, sp: MIMIC, var: 0, awake: true, boss: false, mates: vec![] }); ev.push(Ev::Msg("宝箱は ミミックだった！".to_string())); ev.push(Ev::Battle(self.foes.len() - 1, -1)); return ev; } }
+        if let Some(o) = self.at(nx, ny) { if self.objs[o].2 == Obj::Mimic { self.objs.remove(o); self.foes.push(Foe { x: nx, y: ny, ox: nx, oy: ny, sp: MIMIC, var: 0, awake: true, boss: false, mates: vec![], duel: None }); ev.push(Ev::Msg("宝箱は ミミックだった！".to_string())); ev.push(Ev::Battle(self.foes.len() - 1, -1)); return ev; } }
         self.x = nx; self.y = ny; self.steps += 1; p.steps += 1;
         self.arrive(p, r, &mut ev);
         if self.tile(self.x, self.y) == HAZARD && DUNGEON[self.d].hazard == HZ_ICE {   // 滑る
@@ -166,11 +180,12 @@ impl Dive {
         if let Some(o) = self.at(self.x, self.y) {
             let k = self.objs[o].2;
             match k {
-                Obj::Chest | Obj::BigChest => { self.objs[o].2 = Obj::Opened; ev.push(Ev::Sfx("chest")); quest::on_chest(p); for s in self.chest_loot(p, r, k == Obj::BigChest) { ev.push(Ev::Msg(s)); } }
+                Obj::Chest | Obj::BigChest => { self.objs[o].2 = Obj::Opened; ev.push(Ev::Sfx("chest")); quest::on_chest(p); scenario::on_chest(p, self.d); for s in self.chest_loot(p, r, k == Obj::BigChest) { ev.push(Ev::Msg(s)); } }
                 Obj::Herb(h) => { self.objs.remove(o); let n = r.range(1, 2) + (self.omen == 7) as i32; p.herb[h as usize] += n; ev.push(Ev::Sfx("pick")); ev.push(Ev::Msg(format!("{}を{}本つんだ。", HERB[h as usize], n))); }
                 Obj::Fountain => { self.objs[o].2 = Obj::Dry; let d = p.derived(); p.heal(d.maxhp / 2); p.heal_mp(d.maxmp / 2); ev.push(Ev::Sfx("heal")); ev.push(Ev::Msg("澄んだ泉の水を飲んだ。 HPとMPが回復した。".to_string())); }
                 Obj::Stone => { self.objs.remove(o); ev.push(Ev::Sfx("magic")); match r.below(3) { 0 => { self.reveal(); ev.push(Ev::Msg("石碑に地図が刻まれている。 この階の地形がわかった。".to_string())); } 1 => { self.blessed = true; ev.push(Ev::Msg("石碑が光った。 この階にいる間 力がわいてくる。".to_string())); } _ => { let e = 8 + lv * 5; p.drops += e; ev.push(Ev::Msg(format!("古い武勇伝を読んだ。 経験のしずく+{}", e))); } } }
                 Obj::Lost => { self.objs.remove(o); quest::on_lost(p, self.d); ev.push(Ev::Sfx("quest")); ev.push(Ev::Msg("迷子を見つけた！ 帰り道を教えてあげた。".to_string())); }
+                Obj::Tale(i, _) => { self.objs.remove(o); ev.push(Ev::Sfx("quest")); scenario::on_reach(p, i as usize); }
                 _ => {}
             }
         }

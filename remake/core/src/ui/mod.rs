@@ -1,7 +1,7 @@
 //! 画面の積み重ね(シーン)と入力。機種の層は Game::tick と Game::draw だけを呼ぶ。
-use crate::{dungeon::Dive, gfx::*, player::Player, rng::Rng, save, town};
+use crate::{dungeon::Dive, gfx::*, player::Player, rng::Rng, save, scenario, town};
 use alloc::{boxed::Box, format, string::{String, ToString}, vec, vec::Vec};
-mod battle; mod field; mod menu; mod misc; mod town_ui;
+mod battle; mod field; mod menu; mod misc; mod story; mod town_ui;
 
 /// 押されているボタン
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
@@ -10,12 +10,15 @@ pub struct Keys { pub up: bool, pub down: bool, pub left: bool, pub right: bool,
 #[derive(Clone, Copy, Default)]
 pub struct Input { pub on: Keys, pub held: Keys }
 #[derive(Debug, PartialEq)]
-pub enum Out { Se(&'static str), Save(usize, Vec<u8>), Delete(usize), Quit }
+pub enum Out { Se(&'static str), Save(usize, Vec<u8>), Delete(usize), Quit,
+    /// シナリオの置き場所に書く(名前, 中身)・消す / ファイルを選んでもらって Game::import へ渡す / 置き場所をひらいて見せる
+    KeepScenario(String, Vec<u8>), DropScenario(String), PickScenario, OpenFolder }
 crate::bin_struct!(Options { speed: u8, bgm: u8, se: u8, full: bool, scale: u8 });
 impl Default for Options { fn default() -> Self { Options { speed: 1, bgm: 7, se: 8, full: false, scale: 2 } } }
 pub const OPT_SLOT: usize = 3;
 
-pub struct G { pub p: Player, pub rng: Rng, pub dive: Option<Dive>, pub out: Vec<Out>, pub song: &'static str, pub t: u32, pub opt: Options, pub slot: usize, pub saves: [Option<Player>; 3], pub fade: i32, pub tmp: usize, /** 画面のパッドで遊ぶ機種(窓の設定を出さない) */ pub touch: bool, /** ブラウザの中で動く(窓の設定と「おわる」を出さない) */ pub web: bool }
+pub struct G { pub p: Player, pub rng: Rng, pub dive: Option<Dive>, pub out: Vec<Out>, pub song: &'static str, pub t: u32, pub opt: Options, pub slot: usize, pub saves: [Option<Player>; 3], pub fade: i32, pub tmp: usize, /** 画面のパッドで遊ぶ機種(窓の設定を出さない) */ pub touch: bool, /** ブラウザの中で動く(窓の設定と「おわる」を出さない) */ pub web: bool,
+    /** 置き場所にあるシナリオ */ pub lib: Vec<scenario::Entry>, /** 読めなかったファイル */ pub bad: Vec<String>, /** ファイルを選ぶ窓を出せる機種 */ pub can_pick: bool, /** 置き場所を見せられる機種 */ pub can_open: bool, /** 掲示板でえらんだシナリオの印。確かめている間に一覧が変わることがあるので番号では持たない */ pub tale: String, /** いま加えたシナリオ。掲示板がひらいていれば、そこを指す */ pub added: Option<String> }
 impl G {
     pub fn se(&mut self, s: &'static str) { self.out.push(Out::Se(s)); }
     pub fn save(&mut self) { self.p.seed = self.rng.0; let d = save::encode(&self.p); self.out.push(Out::Save(self.slot, d)); self.saves[self.slot] = Some(self.p.clone()); }
@@ -30,8 +33,18 @@ impl Game {
     pub fn new(seed: u32, saves: [Option<Vec<u8>>; 4]) -> Self {
         let mut it = saves.into_iter(); let mut rd = || it.next().flatten().and_then(|b| save::decode::<Player>(&b)); let s = [rd(), rd(), rd()];
         let opt = it.next().flatten().and_then(|b| save::decode::<Options>(&b)).unwrap_or_default();
-        let g = G { p: Player::new("？", false, false, 1), rng: Rng::new(seed), dive: None, out: vec![], song: "title", t: 0, opt, slot: 0, saves: s, fade: 12, tmp: 0, touch: false, web: false };
+        let g = G { p: Player::new("？", false, false, 1), rng: Rng::new(seed), dive: None, out: vec![], song: "title", t: 0, opt, slot: 0, saves: s, fade: 12, tmp: 0, touch: false, web: false, lib: vec![], bad: vec![], can_pick: false, can_open: false, tale: String::new(), added: None };
         Game { g, stack: vec![Box::new(misc::Title::new())], last: Keys::default(), rep: [0; 4] }
+    }
+    /// 置き場所にあるファイル(名前, 中身)をすべて渡す。足りないプリセットは Out::KeepScenario で書き出してもらう。増えたときに呼び直してもよい
+    pub fn scenarios(&mut self, files: Vec<(String, Vec<u8>)>) { let (lib, put, bad) = scenario::library(files); self.g.lib = lib; self.g.bad = bad; self.g.out.extend(put.into_iter().map(|(n, b)| Out::KeepScenario(n, b))); }
+    /// もらったファイルを検査して、よければ加える。結果は画面で知らせる
+    pub fn import(&mut self, b: Vec<u8>) -> bool {
+        let r = scenario::unpack(&b).and_then(|s| match self.g.lib.iter().find(|e| e.s.id == s.id) { Some(e) if e.preset => Err(format!("「{}」は、はじめから入っているシナリオです。", e.s.title)), Some(e) if e.s.ver > s.ver => Err(format!("「{}」は、もっと新しい版が入っています。", e.s.title)), _ => Ok(s) });
+        let (ok, t) = match r { Ok(s) => { let t = format!("シナリオ「{}」を加えました！
+難易度{}  推奨{}級
+C級から、ギルドの「シナリオに挑む」で選べます。", s.title, s.stars, crate::data::RANK[s.rec]); let file = scenario::file_name(&s.id); self.g.added = Some(s.id.clone()); self.g.lib.retain(|e| { let old = e.s.id == s.id; if old && e.file != file { self.g.out.push(Out::DropScenario(e.file.clone())); } !old }); self.g.out.push(Out::KeepScenario(file.clone(), b)); self.g.lib.push(scenario::Entry { s, file, preset: false }); self.g.lib.sort_by(|a, b| (a.s.stars, a.s.rec, &a.s.title).cmp(&(b.s.stars, b.s.rec, &b.s.title))); (true, t) } Err(e) => (false, format!("シナリオを加えられませんでした。\n{}", e)) };
+        self.g.se(if ok { "quest" } else { "no" }); self.stack.push(Msg::one(t)); ok
     }
     /// 1/60秒ごとに呼ぶ
     pub fn tick(&mut self, k: Keys) {

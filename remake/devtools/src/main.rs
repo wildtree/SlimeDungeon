@@ -1,11 +1,15 @@
-mod bot; mod shot;
+mod bot; mod scn; mod shot;
 fn main() {
     let a: Vec<String> = std::env::args().collect(); let s = |i: usize| a.get(i).map(|s| s.as_str());
     match s(1) {
         Some("sim") => bot::run(s(2).and_then(|x| x.parse().ok()).unwrap_or(20), s(3).is_some()),
+        Some("duels") => bot::duels(s(2).and_then(|x| x.parse().ok()).unwrap_or(8)),
         Some("monkey") => shot::monkey(s(2).and_then(|x| x.parse().ok()).unwrap_or(8)),
+        Some("save") => shot::save(s(2).expect("書き出し先")),
+        Some("tales") => shot::tales(s(2).unwrap_or("shots")),
         Some("shot") => shot::shots(s(2).unwrap_or("shots")),
-        _ => eprintln!("使い方: devtools sim [回数] | monkey [本数] | shot [出力先]"),
+        Some("scenario") => scn::main(&a[2..]),
+        _ => eprintln!("使い方: devtools scenario 元.txt [出力先] | sim [回数] | monkey [本数] | duels [人数] | shot [出力先] | tales [出力先] | save 出力先"),
     }
 }
 #[cfg(test)]
@@ -33,4 +37,45 @@ mod tests {
             assert_eq!(found, 1, "{} 指定{}階", DUNGEON[d].name, a);
         } } }
     }
+}
+#[cfg(test)]
+mod scenario_tests {
+    use super::scn; use slime_core::{data::*, dungeon::*, player::*, rng::Rng, save, scenario::*, ui::*};
+    fn all() -> Vec<Scenario> { PRESET.iter().map(|b| unpack(b).unwrap()).collect() }
+    /// どのシナリオにも挑める人
+    fn hero() -> Player { let mut p = Player::new("a", false, false, 1); p.rank = 9; p.boss = [1; 9]; p.quest_done = 99; p.lv = 50; p.abyss = 30; p }
+    fn medals(p: &mut Player, n: usize) { let s = &all()[0]; for i in 0..n { p.ex.0.medals.push(Medal { id: format!("x{i}"), title: "x".into(), stars: 1, badge: s.badge.clone(), award: s.award.clone(), grade: 1, day: 1, best: 1, times: 1, ends: vec![], all_ends: 1 }); } }
+    /// いまできることを一つ進める。実際にその階を作り、置かれたものまで歩けることも見る
+    fn act(p: &mut Player, r: &mut Rng, pick: &[usize], extras: bool) -> bool {
+        let run = p.ex.0.run.clone().unwrap(); let Some(i) = (0..run.done.len()).find(|i| run.view(*i) == View::Open && (extras || !run.s.0.steps[*i].extra)) else { return false }; let q = &run.s.0.steps[i]; let t = &q.task; let a = t.a as usize; let d = if t.d == ANYWHERE { 0 } else { t.d as usize };
+        match t.kind { T_HUNT => for _ in 0..t.n { on_kill(p, a, false, d, false); }, T_ANY => for _ in 0..t.n { on_kill(p, 0, false, d, false); }, T_VARIANT => for _ in 0..t.n { on_kill(p, 0, true, d, false); }, T_CHEST => for _ in 0..t.n { on_chest(p, d); }, T_BOSS => on_kill(p, BOSS0 + d, false, d, false), T_FLOOR => { let mut v = Dive::new(d, p, r); v.enter(t.f, p, r); } T_TALK => on_visit(p, a), T_CHOICE => choose(p, i, pick[i]),
+            T_FIND | T_DUEL => { let mut v = Dive::new(d, p, r); v.enter(t.f, p, r); let (x, y) = if t.kind == T_FIND { let v: Vec<_> = v.objs.iter().filter(|o| o.2 == Obj::Tale(i as u8, a as u8)).collect(); assert_eq!(v.len(), 1); (v[0].0, v[0].1) } else { let v: Vec<_> = v.foes.iter().filter(|f| f.duel == Some(i)).collect(); assert_eq!(v.len(), 1); (v[0].x, v[0].y) }; assert!(v.route(v.x, v.y)[(y * N + x) as usize] > 0); let n = (v.objs.len(), v.foes.len()); v.place(p, r); assert_eq!((v.objs.len(), v.foes.len()), n, "二重に置かれた"); on_reach(p, i); }
+            _ => { assert!(!hand_in(p, i)); match t.kind { T_GOLD => p.gold += t.n, T_GOO => p.goo += t.n, T_GEM => p.gem += t.n, T_HERB => p.herb[a] += t.n, T_ORE => p.ore[a] += t.n, T_CORE => p.cores[a][t.b as usize - 1] += t.n as u8, T_ITEM => p.items[a] += t.n, _ => p.bag.push(Gear::new(t.a as u8, t.b as u8)) } assert!(hand_in(p, i)); } }
+        assert!(p.ex.0.run.as_ref().unwrap().done[i], "{} が終わらない", q.name); assert!(!take_news(p).is_empty()); assert!(p.goo >= 0 && p.gold >= 0 && p.gem >= 0); true
+    }
+    #[test] fn プリセットは元の文章と同じ() { let f = scn::presets(); assert_eq!(f.len(), PRESET.len()); for (f, b) in f.iter().zip(PRESET) { let s = scn::compile(&std::fs::read_to_string(f).unwrap()).unwrap_or_else(|e| panic!("{}: {e}", f.display())); assert!(pack(&s) == *b, "{} を直したら devtools scenario presets を実行する", f.display()); assert_eq!(format!("{}.txt", s.id), f.file_name().unwrap().to_str().unwrap()); } }
+    #[test] fn どのプリセットもどの選び方でも結べる() {
+        for s in all() { let ch: Vec<(usize, usize)> = s.steps.iter().enumerate().filter(|x| !x.1.opts.is_empty()).map(|(i, q)| (i, q.opts.len())).collect(); let n: usize = ch.iter().map(|c| c.1).product(); let mut ends = std::collections::BTreeSet::new();
+            for k in 0..n { for extras in [false, true] { for seed in 1..6 { let mut r = Rng::new(seed * 31 + k as u32); let mut p = hero(); medals(&mut p, 5); assert!(can_start(&p, &s), "{}", s.title); let mut pick = vec![0; s.steps.len()]; let mut m = k; for (i, c) in &ch { pick[*i] = m % c; m /= c; }
+                start(&mut p, &s); while act(&mut p, &mut r, &pick, extras) { let b = save::encode(&p); let q: Player = save::decode(&b).unwrap(); assert_eq!(save::encode(&q), b); } let has = s.steps.iter().any(|q| q.extra);
+                let (i, end, new, _) = finish(&mut p).unwrap_or_else(|| panic!("{} 選び方{k} が終わらない", s.title)); assert!(new && p.ex.0.run.is_none()); let m = &p.ex.0.medals[i]; assert_eq!(m.grade, if extras || !has { 3 } else { 2 }); ends.insert(end.0); } } }
+            assert_eq!(ends.len(), s.ends.len(), "{} で見られない結末がある", s.title); }
+    }
+    #[test] fn こわれたファイルや細工したファイルで落ちない() {
+        for b in PRESET { for i in 0..b.len() { let mut c = b.to_vec(); c[i] ^= 1 << (i % 8); assert!(unpack(&c).is_err(), "{i}"); assert!(unpack(&b[..i]).is_err()); } }
+        // 検査の数字まで正しく作り直した、でたらめな中身
+        let mut r = Rng::new(3); let mut pass = 0; for s in all() { use save::Bin; let mut raw = vec![]; s.w(&mut raw); for _ in 0..30_000 { let mut c = raw.clone(); for _ in 0..r.range(1, 4) { let i = r.below(c.len() as i32) as usize; c[i] = r.next() as u8; } let mut d = save::Rd(&c); if let Some(x) = Scenario::r(&mut d) { if let Ok(x) = unpack(&pack(&x)) { pass += 1; for q in &x.steps { q.goal_text(); q.reward_text(); } for n in &x.needs { for c in &n.of { x.cond_text(c); } } if pass % 20 == 0 { let mut g = Game::new(1, [None, None, None, None]); g.g.p = hero(); medals(&mut g.g.p, 9); g.import(pack(&x)); start(&mut g.g.p, &x); for d in 0..8 { let mut v = Dive::new(d, &mut g.g.p, &mut r); for f in 1..=DUNGEON[d].floors.min(9) { v.enter(f, &mut g.g.p, &mut r); } } } } } } }
+        assert!(pass > 1000, "{pass}");
+    }
+    #[test] fn 中身は読めない() { for (b, s) in PRESET.iter().zip(all()) { let t = s.steps[0].name.as_bytes(); assert!(!b.windows(t.len()).any(|w| w == t)); } }
+    #[test] fn 前の版の記録も読める() { let mut p = Player::new("a", true, false, 3); p.gold = 777; let b = save::encode(&p); let mut e = vec![]; save::Bin::w(&p.ex, &mut e); let body = &b[10..b.len() - e.len()]; let mut o = b"SLD2".to_vec(); o.extend(1u16.to_le_bytes()); o.extend(save::sum(body).to_le_bytes()); o.extend(body); let q: Player = save::decode(&o).unwrap(); assert_eq!((q.gold, q.ex.0.medals.len()), (777, 0)); }
+    #[test] fn 置き場所の決まり() {
+        let (v, put, bad) = library(vec![("ごみ.slsc".into(), vec![1, 2, 3])]); assert_eq!((v.len(), put.len(), bad.len()), (PRESET.len(), PRESET.len(), 1)); let (_, again, _) = library(put); assert!(again.is_empty());
+        let mut s = all()[0].clone(); s.id = "mine".into(); s.title = "じぶんの話".into(); let mut g = Game::new(1, [None, None, None, None]); g.scenarios(vec![]); g.take_out(); assert!(g.import(pack(&s))); assert!(g.take_out().contains(&Out::KeepScenario("mine.slsc".into(), pack(&s)))); s.ver = 2; assert!(g.import(pack(&s))); s.ver = 1; assert!(!g.import(pack(&s))); assert_eq!(g.g.lib.len(), PRESET.len() + 1); assert!(!g.import(PRESET[0].to_vec())); assert!(!g.import(vec![0; 99999]));
+        for bad in ["../x", "A", "", "a/b", "con.txt"] { s.id = bad.into(); assert!(unpack(&pack(&s)).is_err()); }
+    }
+    #[test] fn 作り方の文書の例はそのまま通る() { let t = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../scenarios/README.md")).unwrap(); let t = t.replace("\r\n", "\n"); let e = t.split("```text\n").nth(1).unwrap().split("```").next().unwrap(); scn::compile(e).unwrap(); }
+    #[test] fn 級が足りないと挑めない() { let mut p = hero(); medals(&mut p, 5); p.rank = 4; for s in all() { assert!(!can_start(&p, &s)); } p.rank = 5; assert!(can_start(&p, &all()[0])); }
+    #[test] fn 二度目はお金だけ半分で格は上がる() { let s = all()[0].clone(); let mut r = Rng::new(2); let mut p = hero(); let pick = vec![0; s.steps.len()]; start(&mut p, &s); p.day += 99; while act(&mut p, &mut r, &pick, false) {} finish(&mut p).unwrap(); assert_eq!(p.ex.0.medals[0].grade, 1); let (gp, gold) = (p.gp, p.gold); start(&mut p, &s); while act(&mut p, &mut r, &pick, true) {} let (i, _, new, up) = finish(&mut p).unwrap(); assert!(!new && up); assert_eq!((p.ex.0.medals[i].grade, p.ex.0.medals[i].times, p.gp), (3, 2, gp)); let all: i32 = s.steps.iter().flat_map(|q| &q.reward).filter(|r| r.kind == R_GOLD).map(|r| r.n / 2).sum(); assert_eq!(p.gold - gold, all); }
+    #[test] fn 行きどまりのシナリオは作れない() { let t = std::fs::read_to_string(&scn::presets()[2]).unwrap(); assert!(scn::compile(&t.replace("出現 = どれか(済 trap, 済 detour)", "出現 = 済 trap")).unwrap_err().contains("たどり着けません")); assert!(scn::compile(&t.replace("条件 = 級 B; クリア数 1", "条件 = クリア数 1")).unwrap_err().contains("入れない")); }
 }

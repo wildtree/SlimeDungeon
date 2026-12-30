@@ -67,6 +67,12 @@ impl Frame {
         let Some(i) = img(name) else { return }; let nh = i.h - squash; if nh <= 0 { return; }
         for r in 0..nh { let sr = r * i.h / nh; for c in 0..i.w { let p = i.data[(sr * i.w + c) as usize]; if p < CLEAR { self.set(x + c, y + squash + r, flash.unwrap_or(p)); } } }
     }
+    /// 2倍に広げて描く(決闘の大きな相手)。melt: 溶けて消える演出(0..16)
+    pub fn spr_big(&mut self, name: &str, x: i32, y: i32, flash: Option<u8>, squash: i32, melt: i32) {
+        const B: [i32; 16] = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+        let Some(i) = img(name) else { return }; let h = i.h * 2; let nh = if melt > 0 { h * (20 - melt) / 20 } else { h - squash }.max(2);
+        for r in 0..nh { let sr = r * i.h / nh; for c in 0..i.w * 2 { if melt > 0 && B[((r & 3) * 4 + (c & 3)) as usize] < melt { continue; } let p = i.data[(sr * i.w + c / 2) as usize]; if p < CLEAR { self.set(x + c, y + h - nh + r, flash.unwrap_or(p)); } } }
+    }
     /// 溶けて消える演出(0..16)
     pub fn spr_melt(&mut self, name: &str, x: i32, y: i32, t: i32) {
         const B: [i32; 16] = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];

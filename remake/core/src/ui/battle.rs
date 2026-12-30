@@ -6,7 +6,7 @@ pub struct Fight { b: Battle, idx: usize, ph: Ph, c: Cur, sc: Cur, tg: usize, lo
 const CMD: [&str; 6] = ["たたかう", "技", "魔法", "道具", "防御", "逃げる"];
 impl Fight {
     pub fn new(b: Battle, idx: usize) -> Self { let hpv = b.en.iter().map(|e| e.hp).collect(); let mut shown = [false; 4]; for i in 0..b.en.len() { shown[i] = true; } Fight { b, idx, ph: Ph::Notes, c: Cur::default(), sc: Cur::default(), tg: 0, log: vec![], wait: 0, q: 0, pops: vec![], flash: [0; 4], melt: [0; 4], shown, hpv, shake: 0, fx: (0, 0), spoils: vec![] } }
-    fn sprite(e: &Enemy) -> String { if e.boss() { format!("boss{}", e.sp - BOSS0) } else if e.sp == METAL { format!("metal{}", e.tier.clamp(1, 7) - 1) } else { format!("s{:02}", e.sp) } }
+    fn sprite(e: &Enemy) -> String { if e.sp >= BOSS0 { format!("boss{}", e.sp - BOSS0) } else if e.sp == METAL { format!("metal{}", e.tier.clamp(1, 7) - 1) } else { format!("s{:02}", e.sp) } }
     /// 敵の立ち位置 (左上x, 足元y, 幅)
     fn pos(&self, i: usize) -> (i32, i32, i32) {
         if self.b.boss { if i == 0 { return (112, 262, 176); } let k = i as i32 - 1; return ([8, 304, 312][k as usize % 3], [288, 288, 216][k as usize % 3], 80); }
@@ -53,7 +53,7 @@ impl Scene for Fight {
             Ph::Target(a) => { let mut al = self.b.alive(); al.sort_by_key(|k| self.pos(*k).0); let at = al.iter().position(|x| *x == self.tg).unwrap_or(0); let n = al.len(); if i.on.left || i.on.up { self.tg = al[(at + n - 1) % n]; g.se("cursor"); } if i.on.right || i.on.down { self.tg = al[(at + 1) % n]; g.se("cursor"); } if i.on.cancel { g.se("cancel"); self.ph = Ph::Cmd; } if i.on.ok { g.se("ok"); let t = self.tg; self.go(g, with(a, t)); } }
             Ph::Spoils => { if self.wait > 0 { self.wait -= 1; return Go::Stay; } if i.on.ok || i.on.cancel {
                 let first = self.b.boss; let sp = self.b.en[0].sp; let d = g.dive.as_mut().unwrap(); d.guts = self.b.guts_used(); d.kills += 1; let f = d.foes.remove(self.idx); let dn = d.d;
-                if f.boss { let won = g.p.boss[sp - BOSS0]; d.objs.push((f.x, f.y, Obj::BigChest)); if dn == 7 { d.map[(2 * N + 7) as usize] = DOWN; } if first && won == 1 && (sp == BOSS0 + 6 || sp == BOSS0 + 7) { return Go::Reset(Box::new(misc::Ending::new(sp == BOSS0 + 7))); } if won == 1 { let mut v = vec![format!("{}との勝負に勝った！\n奥に大きな宝箱がある。", SPECIES[sp].name)]; v.extend(titles_pages(g)); return Go::To(Msg::new(v)); } }
+                if f.duel.is_some() { d.objs.push((f.x, f.y, Obj::Chest)); } else if f.boss { let won = g.p.boss[sp - BOSS0]; d.objs.push((f.x, f.y, Obj::BigChest)); if dn == 7 { d.map[(2 * N + 7) as usize] = DOWN; } if first && won == 1 && (sp == BOSS0 + 6 || sp == BOSS0 + 7) { return Go::Reset(Box::new(misc::Ending::new(sp == BOSS0 + 7))); } if won == 1 { let mut v = vec![format!("{}との勝負に勝った！\n奥に大きな宝箱がある。", SPECIES[sp].name)]; v.extend(titles_pages(g)); return Go::To(Msg::new(v)); } }
                 let v = titles_pages(g); if !v.is_empty() { return Go::To(Msg::new(v)); } return Go::Pop; } }
         } Go::Stay
     }
@@ -63,7 +63,7 @@ impl Scene for Fight {
         let mut ord: Vec<usize> = (0..self.b.en.len()).collect(); ord.sort_by_key(|i| self.pos(*i).1);
         for i in ord { if !self.shown[i] { continue; } let e = &self.b.en[i]; let (x, y, w) = self.pos(i); let x = x + sx; let h = if w > 100 { 144 } else { 72 }; let n = Self::sprite(e); 
             for k in 0..5 { f.rect(x + w / 8 + (2 - k as i32).abs() * 5, y - 3 + k, w * 3 / 4 - (2 - k).abs() * 10, 1, 0); }
-            if self.melt[i] > 0 { f.spr_melt(&n, x, y - h, self.melt[i] / 2); continue; } let br = if e.sleep > 0 { (g.t / 40 % 2) as i32 * 3 } else { ((g.t / 18 + i as u32 * 3) % 4 == 0) as i32 * 2 }; let fl = if self.flash[i] > 0 && self.flash[i] % 4 < 2 { Some(4) } else { None }; f.spr_ex(&n, x, y - h, fl, br);
+            let big = e.big && e.sp < BOSS0; if self.melt[i] > 0 && !big { f.spr_melt(&n, x, y - h, self.melt[i] / 2); continue; } let br = if e.sleep > 0 { (g.t / 40 % 2) as i32 * 3 } else { ((g.t / 18 + i as u32 * 3) % 4 == 0) as i32 * 2 }; let fl = if self.flash[i] > 0 && self.flash[i] % 4 < 2 { Some(4) } else { None }; if big { f.spr_big(&n, x + 8, y - h, fl, br, self.melt[i] / 2); if self.melt[i] > 0 { continue; } } else { f.spr_ex(&n, x, y - h, fl, br); }
             if e.var == 5 { for k in 0..5 { if (g.t / 8 + k) % 5 == 0 { f.text12(x + 8 + k as i32 * 15, y - h + 10 + (k as i32 * 37) % 50, "★", [8, 4, 6, 10, 12][k as usize]); } } }
             if self.b.out == Outcome::Going { let cx = x + w / 2; let it = if e.sleep > 0 { Intent::Idle } else { e.intent }; let iy = y - h - 20 - (g.t / 20 % 2) as i32; let s = if e.sleep > 0 { "睡眠" } else if e.stun { "動けない" } else { it.text() }; let tw = tw12(s) + 22; let bx = (cx - tw / 2).clamp(2, 398 - tw); f.rect(bx, iy, tw, 18, 1); f.frame(bx, iy, tw, 18, if matches!(it, Intent::Big | Intent::Boom | Intent::Charge | Intent::Fuse(_)) { 6 } else { 2 }); f.spr(it.icon(), bx + 2, iy + 1); f.text12(bx + 19, iy + 3, s, 4); if e.poison > 0 { f.text12(x + w - 14, y - 22, "毒", 10); } if e.mirror { f.frame(x + 4, y - h, w - 8, h, 12); f.frame(x + 2, y - h - 2, w - 4, h + 4, 4); } }
             let sel = matches!(self.ph, Ph::Target(_)) && self.tg == i; if sel { f.text_o(x + w / 2 - 8, y - h - 40 + (g.t / 10 % 2) as i32 * 2, "▼", 8); }

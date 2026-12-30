@@ -1,6 +1,6 @@
 //! 戦闘。begin() で行動を決め、step() を呼ぶたびに一人ずつ行動する。表示は notes を読む側に任せる。
 //! 敵は次の行動を予告する(intent)ので、防御・妨害・攻撃順を考えて戦える。
-use crate::{data::*, dungeon::*, player::*, quest, rng::Rng};
+use crate::{data::*, dungeon::*, player::*, quest, rng::Rng, scenario};
 use alloc::{format, string::{String, ToString}, vec, vec::Vec};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -10,10 +10,10 @@ impl Intent {
     pub fn text(&self) -> &'static str { use Intent::*; match self { Atk => "攻撃", Charge => "ためる", Big => "大技", Guard => "防御", Magic(1) => "火魔法", Magic(2) => "水魔法", Magic(3) => "雷魔法", Magic(4) => "土魔法", Magic(_) => "魔法", Heal => "回復", Poison => "毒", Sleep => "眠り", Shock => "しびれ", Flee => "逃げる", Idle => "ぼんやり", Steal => "盗む", Fuse(3) => "爆発3", Fuse(2) => "爆発2", Fuse(_) => "爆発1", Boom => "爆発！", Summon => "呼ぶ", Mirror => "鏡", Drain => "吸収" } }
 }
 #[derive(Clone)]
-pub struct Enemy { pub sp: usize, pub var: usize, pub tier: usize, pub lv: i32, pub hp: i32, pub maxhp: i32, pub atk: i32, pub def: i32, pub spd: i32, pub mag: i32, pub poison: i32, pub sleep: i32, pub stun: bool, pub guard: bool, pub mirror: bool, pub fuse: u8, pub intent: Intent, pub weak: u8, pub t: i32, pub gone: bool, pub stolen: i32, pub label: String }
+pub struct Enemy { pub sp: usize, pub var: usize, pub tier: usize, pub lv: i32, pub hp: i32, pub maxhp: i32, pub atk: i32, pub def: i32, pub spd: i32, pub mag: i32, pub poison: i32, pub sleep: i32, pub stun: bool, pub guard: bool, pub mirror: bool, pub fuse: u8, pub intent: Intent, pub weak: u8, pub t: i32, pub gone: bool, pub stolen: i32, pub label: String, /** 決闘の大きな相手 */ pub big: bool }
 impl Enemy {
     pub fn alive(&self) -> bool { self.hp > 0 && !self.gone }
-    pub fn boss(&self) -> bool { self.sp >= BOSS0 }
+    pub fn boss(&self) -> bool { self.sp >= BOSS0 || self.big }
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Fx { None, Hit(usize, i32, bool), Miss(usize), EHeal(usize, i32), Die(usize), Gone(usize), PHit(i32), PMiss, PHeal(i32), Cast(u8), Sfx(&'static str), Join }
@@ -26,7 +26,7 @@ pub enum Outcome { Going, Win, Lose, Fled }
 #[derive(Clone, Copy, PartialEq)]
 enum Who { Me, En(usize) }
 pub struct Battle {
-    pub en: Vec<Enemy>, pub notes: Vec<Note>, pub out: Outcome, queue: Vec<Who>, act: Act, pub boss: bool, pub lv: i32, pub omen: u8, pub floor: i32, pub blessed: bool, pub turn: i32,
+    pub en: Vec<Enemy>, pub notes: Vec<Note>, pub out: Outcome, queue: Vec<Who>, act: Act, pub boss: bool, pub lv: i32, pub omen: u8, pub floor: i32, pub blessed: bool, pub turn: i32, pub d: usize, /** シナリオの決闘なら依頼の番号 */ pub duel: Option<usize>,
     pub poison: bool, pub asleep: i32, pub shock: bool, pub guard: bool, pub parry: bool, pub clone: bool, pub rubber: i32, pub mist: i32, pub protect: i32, pub reflect: i32, pub focus: i32,
     first: i32, used_guts: bool, boomed: bool, stolen_mat: i32, tally: Vec<(usize, usize, usize, i32)>,
 }
@@ -39,20 +39,22 @@ pub fn spawn(sp: usize, var: usize, lv: i32, tier: usize) -> Enemy {
     let s = &SPECIES[sp]; let v = &VARIANT[var]; let f = |b: i32, a: i32, c: i32| (b * a / 100 * c / 100).max(1);
     let hp = f(base_hp(lv), s.hp, v.1);
     let name = if sp == METAL { format!("{}スライム", TIER[tier]) } else { s.name.to_string() };
-    Enemy { sp, var, tier, lv, hp, maxhp: hp, atk: f(base_atk(lv), s.atk, v.2), def: f(base_def(lv), s.def, v.3), spd: f(4 + lv * 3 / 10, s.spd, v.4), mag: f(base_atk(lv) * 9 / 10, s.mag, 100), poison: 0, sleep: 0, stun: false, guard: false, mirror: false, fuse: 0, intent: Intent::Atk, weak: s.weak, t: 0, gone: false, stolen: 0, label: format!("{}{}", v.0, name) }
+    Enemy { sp, var, tier, lv, hp, maxhp: hp, atk: f(base_atk(lv), s.atk, v.2), def: f(base_def(lv), s.def, v.3), spd: f(4 + lv * 3 / 10, s.spd, v.4), mag: f(base_atk(lv) * 9 / 10, s.mag, 100), poison: 0, sleep: 0, stun: false, guard: false, mirror: false, fuse: 0, intent: Intent::Atk, weak: s.weak, t: 0, gone: false, stolen: 0, label: format!("{}{}", v.0, name), big: false }
 }
 
 impl Battle {
     pub fn new(dv: &Dive, fi: usize, adv: i32, p: &Player, r: &mut Rng) -> Self {
         let f = &dv.foes[fi]; let lv = dv.lv(); let tier = dv.tier(r);
         let mut en = vec![spawn(f.sp, f.var, lv, tier)]; for m in &f.mates { en.push(spawn(*m, 0, lv, tier)); }
-        let mut b = Battle { en, notes: vec![], out: Outcome::Going, queue: vec![], act: Act::Guard, boss: f.boss, lv, omen: dv.omen, floor: dv.floor, blessed: dv.blessed, turn: 0, poison: false, asleep: 0, shock: false, guard: false, parry: false, clone: false, rubber: 0, mist: 0, protect: 0, reflect: 0, focus: 0, first: adv, used_guts: dv.guts, boomed: false, stolen_mat: 0, tally: vec![] };
+        let duel = f.duel.and_then(|i| p.ex.0.run.as_ref()?.s.0.steps.get(i)?.duel.as_ref()); let lv = duel.map_or(lv, |u| u.lv);
+        if let Some(u) = duel { let mut e = spawn(u.sp, 0, lv, tier); e.big = true; e.hp = (e.hp * u.hp / 100).max(1); e.maxhp = e.hp; e.atk = e.atk * u.atk / 100; e.mag = e.mag * u.atk / 100; e.def = e.def * u.def / 100; e.label = u.name.clone(); en = vec![e]; for m in &u.mates { en.push(spawn(*m, 0, (lv * 8 / 10).max(1), tier)); } }
+        let mut b = Battle { en, notes: vec![], out: Outcome::Going, queue: vec![], act: Act::Guard, boss: f.boss, lv, omen: dv.omen, floor: dv.floor, blessed: dv.blessed, turn: 0, d: dv.d, duel: f.duel, poison: false, asleep: 0, shock: false, guard: false, parry: false, clone: false, rubber: 0, mist: 0, protect: 0, reflect: 0, focus: 0, first: adv, used_guts: dv.guts, boomed: false, stolen_mat: 0, tally: vec![] };
         b.relabel(); for i in 0..b.en.len() { b.plan(i, r); }
         let n = if b.boss { format!("{}が 立ちはだかる！", b.en[0].label) } else if b.en.len() > 1 { format!("{}たちが あらわれた！", b.en[0].label) } else { format!("{}が あらわれた！", b.en[0].label) };
         b.say(n, Fx::Sfx("encounter"));
         if adv > 0 { b.say("相手は こちらに気づいていない！ 先制攻撃のチャンス。", Fx::None); }
         if adv < 0 { b.say("不意をつかれた！", Fx::None); b.queue = (0..b.en.len()).map(Who::En).collect(); b.act = Act::Sleep; }
-        let _ = p; b
+        if let Some(u) = duel { if !u.word.is_empty() { b.say(format!("「{}」", u.word), Fx::None); } } b
     }
     fn relabel(&mut self) {
         for i in 0..self.en.len() { let l = self.en[i].label.clone(); if l.ends_with(|c: char| ('A'..='H').contains(&c)) { continue; }
@@ -69,6 +71,7 @@ impl Battle {
         use Intent::*; let n_alive = self.alive().len(); let hurt = self.en.iter().any(|e| e.alive() && e.hp * 10 < e.maxhp * 7);
         let e = &mut self.en[i]; let t = e.t; e.t += 1; let x = r.below(100);
         if e.intent == Charge { e.intent = Big; return; }
+        if e.big && e.sp < BOSS0 && t % 4 == 2 { e.intent = Charge; return; }   // 大きな相手は、ときどき力をためる
         e.intent = match e.sp {
             GREEN => if x < 15 { Idle } else { Atk }, BLUE => if x < 35 { Magic(WATER) } else { Atk }, RED => if x < 35 { Magic(FIRE) } else { Atk },
             YELLOW => if x < 25 { Magic(BOLT) } else if x < 42 { Shock } else { Atk }, SOIL => if x < 25 { Guard } else if x < 45 { Charge } else { Atk },
@@ -179,7 +182,7 @@ impl Battle {
                 if (stun && (!bs || r.pct(35))) || r.pct(d.m.stun / cut) { self.stun(t); }
                 if r.pct(d.m.freeze / cut) { let l = self.en[t].label.clone(); self.say(format!("{}は 凍りついた！", l), Fx::None); self.en[t].stun = true; }
                 if r.pct(d.m.poison) { self.poison_en(t); } if r.pct(d.m.sleep / cut) { self.sleep_en(t, r); }
-                if sp == PUDDING && ty == SLASH && self.en[t].hp >= 8 && self.alive().len() < 4 { let mut c = self.en[t].clone(); c.hp /= 2; self.en[t].hp -= c.hp; c.var = 0; c.label = SPECIES[PUDDING].name.to_string(); c.sleep = 0; self.join(c); self.say("プリンスライムは ふたつに分かれた！", Fx::Join); }
+                if sp == PUDDING && ty == SLASH && self.en[t].hp >= 8 && self.alive().len() < 4 { let mut c = self.en[t].clone(); c.hp /= 2; self.en[t].hp -= c.hp; c.var = 0; c.big = false; c.label = SPECIES[PUDDING].name.to_string(); c.sleep = 0; self.join(c); self.say("プリンスライムは ふたつに分かれた！", Fx::Join); }
             }
         }
         if self.en[t].hp == 0 { self.kill(t, p, r); }
@@ -193,7 +196,7 @@ impl Battle {
     }
     fn kill(&mut self, t: usize, p: &mut Player, _r: &mut Rng) {
         if self.en[t].gone { return; } self.en[t].hp = 0; let (sp, var, l, st) = (self.en[t].sp, self.en[t].var, self.en[t].label.clone(), self.en[t].stolen); self.say(format!("{}を やっつけた！", l), Fx::Die(t));
-        self.tally.push((sp, var, self.en[t].tier, self.en[t].lv)); p.kills[sp] += 1; if var == 5 { p.shiny += 1; } quest::on_kill(p, sp, var > 0); self.en[t].gone = true;
+        self.tally.push((sp, var, self.en[t].tier, self.en[t].lv)); p.kills[sp] += 1; if var == 5 { p.shiny += 1; } if self.duel.is_none() || sp < BOSS0 { quest::on_kill(p, sp, var > 0); } scenario::on_kill(p, sp, var > 0, self.d, self.duel.is_some() && self.en[t].big); self.en[t].gone = true;
         if st > 0 { p.gold += st; self.say(format!("盗まれた{}Gを とりもどした。", st), Fx::None); }
         let k = p.mods().mp_kill; if k > 0 { p.heal_mp(k); }
     }
@@ -292,7 +295,7 @@ impl Battle {
         if !self.tally.is_empty() { out.push(format!("経験のしずく+{}  {}G{}", ex, g, if goo > 0 { format!("  ゼリー×{}", goo) } else { String::new() })); }
         for s in got { out.push(format!("{}を手に入れた！", s)); }
         if m.after > 0 && p.hp > 0 { let n = p.derived().maxhp * m.after / 100; p.heal(n); }
-        if self.boss && self.en.iter().any(|_| true) { if let Some(b) = self.tally.iter().find(|t| t.0 >= BOSS0) { p.boss[b.0 - BOSS0] += 1; } }
+        if let Some(i) = self.duel { scenario::on_reach(p, i); } else if self.boss { if let Some(b) = self.tally.iter().find(|t| t.0 >= BOSS0) { p.boss[b.0 - BOSS0] += 1; } }
         out
     }
 }

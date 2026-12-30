@@ -50,6 +50,40 @@
   }
   function erase(n) { try { for (const x of ["", ".bak"]) localStorage.removeItem(KEY(n) + x); } catch (e) { /* 使えない */ } }
 
+  // ------------------------------------------------------------ シナリオ (付属のものも加えたものも、同じところに一つずつ置く)
+  const TALE = "slimedungeon2:scenarios/", MAX_TALE = 60000;
+  const give = (b, f) => { const p = w.buf(b.length); new Uint8Array(w.memory.buffer, p, b.length).set(b); return f(); };
+  function loadTales() {
+    try {
+      const names = []; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith(TALE)) names.push(k); }
+      for (const k of names.sort()) try {
+        const n = new TextEncoder().encode(k.slice(TALE.length)), d = Uint8Array.from(atob(localStorage.getItem(k)), c => c.charCodeAt(0)), b = new Uint8Array(n.length + 1 + d.length);
+        b.set(n); b.set(d, n.length + 1); give(b, w.tale);
+      } catch (e) { console.warn("シナリオを読めません", k, e); }
+    } catch (e) { /* 使えない。付属のものは、なくても毎回そろう */ }
+  }
+  function keepTale(d) {
+    const i = d.indexOf(0), n = new TextDecoder().decode(d.subarray(0, i));
+    try { localStorage.setItem(TALE + n, btoa(String.fromCharCode(...d.subarray(i + 1)))); }
+    catch (e) { console.warn("シナリオを置けません", n, e); tell("シナリオを保存できませんでした。ページを閉じると消えます。", [["閉じる", () => {}]]); }
+  }
+  function dropTale(d) { try { localStorage.removeItem(TALE + new TextDecoder().decode(d)); } catch (e) { /* 使えない */ } }
+  async function importTale(f) {
+    letGo(); try {
+      // 大きすぎるものは、上限を1バイトこえる分だけ読んで、検査ではじく
+      const b = new Uint8Array(await f.slice(0, MAX_TALE + 1).arrayBuffer()); give(b, w.import);
+    } catch (e) { tell("ファイルを読めませんでした。", [], 4000); }
+    screen.focus();
+  }
+  const chooser = $("file"); chooser.onchange = () => { const f = chooser.files[0]; chooser.value = ""; if (f) importTale(f); };
+  function pickTale() {
+    letGo(); const go = () => chooser.click();
+    // ブラウザは、人が押した直後でないと選ぶ画面を出してくれない(ゲームパッドは数えない)。そのときはボタンを押してもらう
+    if (navigator.userActivation?.isActive) go(); else tell("シナリオのファイル(.slsc)をえらんでください。", [["ファイルをえらぶ", go], ["やめる", () => {}]]);
+  }
+  addEventListener("dragover", e => e.preventDefault());
+  addEventListener("drop", e => { e.preventDefault(); const f = e.dataTransfer?.files[0]; if (f) importTale(f); });
+
   // ------------------------------------------------------------ 音 (最初に押すまで鳴らせない決まり)
   let ac = null, send = null; const now = { 2: null, 3: null };
   function sound(...m) { if (m[0] !== 1) now[m[0]] = m; if (send) send(m); }
@@ -147,7 +181,7 @@
     let k = tap | pad.take() | gamepads(); tap = 0; for (const c of keys) k |= 1 << CODE[c];
     const n = w.tick(k); if (!n) return;
     const p = w.ev(), b = new Uint8Array(w.memory.buffer, p, n).slice(), v = new DataView(b.buffer);
-    for (let i = 0; i < n;) { const len = v.getUint32(i + 4, true), d = b.subarray(i + 8, i + 8 + len); if (b[i] <= 3) sound(b[i], b[i + 1], b[i + 2]); else if (b[i] === 4) store(b[i + 1], d); else erase(b[i + 1]); i += 8 + len; }
+    for (let i = 0; i < n;) { const len = v.getUint32(i + 4, true), d = b.subarray(i + 8, i + 8 + len); if (b[i] <= 3) sound(b[i], b[i + 1], b[i + 2]); else if (b[i] === 4) store(b[i + 1], d); else if (b[i] === 5) erase(b[i + 1]); else if (b[i] === 6) keepTale(d); else if (b[i] === 7) dropTale(d); else pickTale(); i += 8 + len; }
   }
   function frame(t) {
     try {
@@ -158,7 +192,7 @@
   }
   document.addEventListener("visibilitychange", () => { letGo(); if (ac) (document.hidden ? ac.suspend() : ac.resume()).catch(() => {}); });
 
-  loadSaves(); w.start(crypto.getRandomValues(new Uint32Array(1))[0]); w.touch(+padOn); place();
+  loadSaves(); loadTales(); w.start(crypto.getRandomValues(new Uint32Array(1))[0]); w.touch(+padOn); place();
   addEventListener("resize", place); $("loading").hidden = true; screen.focus();
   requestAnimationFrame(t => { last = t; requestAnimationFrame(frame); });
 

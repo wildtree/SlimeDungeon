@@ -57,10 +57,11 @@ fn town_phase(p: &mut Player, r: &mut Rng, w: u8) {
     while p.items[POTION] + p.items[HIPOTION] < p.bag_size - 3 && p.gold > 60 && town::brew(p, 0).is_ok() {} while p.items[POTION] + p.items[HIPOTION] < p.bag_size - 3 && p.gold > 60 && town::buy_item(p, POTION).is_ok() {} if p.items[ANTIDOTE] == 0 { let _ = town::buy_item(p, ANTIDOTE); }
     if p.gold > 1500 { let _ = town::eat(p, 1); }
 }
-pub fn play(seed: u32, w: u8, max: i32, v: bool) -> (Vec<(i32, i32, i32)>, Player, S) {
+pub fn play(seed: u32, w: u8, max: i32, v: bool) -> (Vec<(i32, i32, i32)>, Player, S) { play_until(seed, w, max, v, |_| false) }
+fn play_until(seed: u32, w: u8, max: i32, v: bool, stop: impl Fn(&Player) -> bool) -> (Vec<(i32, i32, i32)>, Player, S) {
     let mut r = Rng::new(seed); let mut p = Player::new("ボット", false, false, seed); quest::new_day(&mut p, &mut r); let mut st = S::default(); let mut mile = vec![(0, 0, 0); 8]; let mut lost = [0i32; 8]; let mut tries = [0i32; 8];
     while p.dives < max && p.boss[7] == 0 {
-        town_phase(&mut p, &mut r, w);
+        town_phase(&mut p, &mut r, w); if stop(&p) { break; }
         // 適正なところ。負けた主には少し育ててから再挑戦
         let mut d = 0; for k in 0..N_DUNGEONS { let need = DUNGEON[k].lv - 1 - DUNGEON[k].lv / 8; if p.dungeon_open(k) && p.lv >= need { d = k; if p.boss[k] == 0 { break; } } }
         let mut dv = Dive::new(d, &mut p, &mut r); let mut ko = false; let mut why = 0;
@@ -76,6 +77,15 @@ pub fn play(seed: u32, w: u8, max: i32, v: bool) -> (Vec<(i32, i32, i32)>, Playe
         p.check_titles(); if v && p.dives % 10 == 0 { println!("冒険{:3} Lv{:2} {} {}F HP{} 攻{} 守{} 魔{} 金{} 倒れ{} ランク{} GP{} 装{:?} 鉱{:?} ゼ{} 理由{} HP{} 薬{:?}", p.dives, p.lv, DUNGEON[d].name, dv.floor, p.derived().maxhp, p.derived().atk, p.derived().def, p.derived().mag, p.gold, p.faints, RANK[p.rank], p.gp, p.equip.iter().flatten().map(|g| (g.tier, g.plus)).collect::<Vec<_>>(), p.ore, p.goo, why, p.hp, p.items); }
     }
     (mile, p, st)
+}
+/// シナリオの決闘の手ごたえ。推奨の級になったばかりの冒険者が、支度をして挑む
+pub fn duels(n: u32) {
+    use slime_core::scenario::*;
+    for b in PRESET { let s = unpack(b).unwrap(); let boss: Vec<usize> = s.needs.iter().flat_map(|n| &n.of).filter(|c| c.kind == C_BOSS).map(|c| c.a as usize).collect();
+        for (i, q) in s.steps.iter().enumerate().filter(|x| x.1.duel.is_some()) { print!("{} 「{}」:", s.title, q.duel.as_ref().unwrap().name);
+            for w in 0..5u8 { let hs: Vec<_> = (0..n).map(|k| { let (s, boss, t) = (s.clone(), boss.clone(), q.task.clone()); std::thread::spawn(move || { let (_, p, _) = play_until(500 + k * 91, w, 220, false, |p| p.rank >= s.rec && boss.iter().all(|b| p.boss[*b] > 0)); let mut r = Rng::new(k + 9); let (mut win, mut turns) = (0, 0); if p.rank < s.rec { return (0, 0, 0, 0); }
+                    for _ in 0..10 { let mut p = p.clone(); start(&mut p, &s); p.ex.0.run.as_mut().unwrap().open[i] = true; let mut v = Dive::new(t.d as usize, &mut p, &mut r); v.enter(t.f, &mut p, &mut r); let f = v.foes.iter().position(|f| f.duel == Some(i)).unwrap(); let mut tn = 0; if fight(&mut v, f, 0, &mut p, &mut r, &mut tn) == Outcome::Win { win += 1; } turns += tn; } (win, turns, p.lv, 1) }) }).collect();
+                let v: Vec<_> = hs.into_iter().map(|h| h.join().unwrap()).filter(|x| x.3 > 0).collect(); let c = v.len().max(1) as i32; print!("  {} Lv{} 勝{}% {}手", KIND[w as usize], v.iter().map(|x| x.2).sum::<i32>() / c, v.iter().map(|x| x.0).sum::<i32>() * 10 / c, v.iter().map(|x| x.1).sum::<i32>() / c / 10); } println!(); } }
 }
 pub fn run(n: u32, v: bool) {
     let only = std::env::var("BUKI").ok().and_then(|x| x.parse::<u8>().ok()); if v { play(7, only.unwrap_or(0), 250, true); return; }
