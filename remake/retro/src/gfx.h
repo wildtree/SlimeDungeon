@@ -3,6 +3,7 @@
 #define GFX_H
 #include "sys.h"
 typedef struct { u8 shape, c1, c2; int spr; const u8 *art; } Badge;
+void g_hold(int k);    /* このコマは見せない。1: 描かずに色だけ変える 2: 隠れているページに描いておく */
 void g_begin(void); void g_end(int fade); void g_reset(void);
 void d_master(void); void d_env(const u16 *e); void d_picpal(int pic); void d_tint(int c);     /* 全体を色 c に寄せる。絵は描き直さないので、いつでも速い */
 void d_clear(int c); void d_rect(int x, int y, int w, int h, int c); void d_shade(int x, int y, int w, int h, int c); void d_frame(int x, int y, int w, int h, int c);

@@ -220,15 +220,16 @@ static void repaint(void) {
 int g_full;
 #endif
 /* 並びができた。いま見せているものと同じなら色だけ。違えば、隠れているページへ前に描いた並びとの違いを描いて、見せる */
+static u8 hold; void g_hold(int k) { hold = (u8)k; }
 void g_end(int fade) {
-    u16 q[16]; int i, ch = 0; List *o = ls[page ^ 1]; int k = fade > 0 ? 16 - MIN(fade, 12) * 4 / 3 : 16;
-    for (i = 0; i < 16; i++) { u16 c = pal[i]; if (k < 16) c = (u16)((c >> 8 & 15) * k / 16 << 8 | (c >> 4 & 15) * k / 16 << 4 | (c & 15) * k / 16); q[i] = c; if (c != shown[i]) ch = 1; } mcpy(shown, q, 32);
-    if (o->any && !differs(o, cur)) { if (ch) hw_pal(q); return; }
+    u16 q[16]; int i, ch = 0; List *o = ls[page ^ 1]; int k = fade > 0 ? 16 - MIN(fade, 12) * 4 / 3 : 16, hd = hold; hold = 0;
+    if (hd < 2) { for (i = 0; i < 16; i++) { u16 c = pal[i]; if (k < 16) c = (u16)((c >> 8 & 15) * k / 16 << 8 | (c >> 4 & 15) * k / 16 << 4 | (c & 15) * k / 16); q[i] = c; if (c != shown[i]) ch = 1; } mcpy(shown, q, 32);
+    if (hd || (o->any && !differs(o, cur))) { if (ch) hw_pal(q); return; } }
     o = ls[page]; mset(dirty, 0, sizeof dirty); mset(drow, 0, 50); if (o->any) diff(o, cur); else hurt(0, 0, 640, 400);
 #ifdef HOST
     if (g_full) hurt(0, 0, 640, 400);
 #endif
-    hw_page(page); repaint(); cur->any = 1; ls[page] = cur; spare = o; hw_show(page, q); page ^= 1; }
+    hw_page(page); repaint(); cur->any = 1; ls[page] = cur; spare = o; if (hd) return; hw_show(page, q); page ^= 1; }
 
 /* 起動ディスクが読めないときは、描いている途中でも、見えているページにじかに知らせを出して待つ */
 static void dread(u16 s, int n, void *b) {
