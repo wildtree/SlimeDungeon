@@ -29,17 +29,27 @@ const NAMES: [[&str; 5]; 2] = [["アルト", "レオン", "カイ", "ハルト",
 /// 名前の最大文字数。全角で8文字(128ドット)まで各画面に収まる
 pub const NAME_MAX: usize = 8;
 pub struct Naming { step: u8, girl: bool, hard: bool, name: Vec<char>, page: usize, x: i32, y: i32, c: Cur }
-impl Naming { pub fn new() -> Self { Naming { step: 0, girl: false, hard: false, name: vec![], page: 0, x: 0, y: 0, c: Cur::default() } } }
+impl Naming { pub fn new() -> Self { Naming { step: 0, girl: false, hard: false, name: vec![], page: 0, x: 0, y: 0, c: Cur::default() } }
+    fn ch(&self) -> char { if self.y > 9 { return '決'; } KANA[self.page].chars().nth((self.y * 10 + self.x) as usize).unwrap_or(' ') }
+    /// カーソルを動かす。空白のますは飛ばし、いちばん下の段(y=10)では項目ごとに動く
+    fn mv(&mut self, dx: i32, dy: i32) {
+        if dx != 0 { if self.y == 10 { let k = NAME_COL.iter().rposition(|&c| c <= self.x).unwrap_or(0) as i32; self.x = NAME_COL[((k + dx + 4) % 4) as usize]; } else { loop { self.x = (self.x + dx + 10) % 10; if self.ch() != ' ' { break; } } } }
+        if dy != 0 { loop { self.y = (self.y + dy + 11) % 11; if self.ch() != ' ' { break; } } }
+    }
+    fn turn(&mut self) { self.page = (self.page + 1) % 3; while self.ch() == ' ' { self.y -= 1; } }
+}
+/// いちばん下の段の項目(文字種・おまかせ・消す・決定)が始まる列
+const NAME_COL: [i32; 4] = [0, 3, 6, 8];
 impl Scene for Naming {
     fn tick(&mut self, g: &mut G, i: &Input) -> Go {
         g.song = "town";
         match self.step {
             0 => match self.c.step(g, i, 2, 2) { Pick::Ok(k) => { g.se("ok"); self.girl = k == 1; self.name = g.rng.pick(&NAMES[k]).chars().collect(); self.step = 1; } Pick::Back => return Go::To(Box::new(Title::new())), _ => {} },
-            1 => { let o = (self.x, self.y); if i.on.left { self.x = (self.x + 9) % 10; } if i.on.right { self.x = (self.x + 1) % 10; } if i.on.up { self.y = (self.y + 10) % 11; } if i.on.down { self.y = (self.y + 1) % 11; } if o != (self.x, self.y) { g.se("cursor"); }
-                if i.on.cancel { g.se("cancel"); if self.name.pop().is_none() { self.step = 0; } } if i.on.sub { self.page = (self.page + 1) % 3; g.se("ok"); }
+            1 => { let o = (self.x, self.y); if i.on.left { self.mv(-1, 0); } if i.on.right { self.mv(1, 0); } if i.on.up { self.mv(0, -1); } if i.on.down { self.mv(0, 1); } if o != (self.x, self.y) { g.se("cursor"); }
+                if i.on.cancel { g.se("cancel"); if self.name.pop().is_none() { self.step = 0; } } if i.on.sub { self.turn(); g.se("ok"); }
                 if i.on.menu { self.y = 10; self.x = 9; }
-                if i.on.ok { if self.y < 10 { let ch = KANA[self.page].chars().nth((self.y * 10 + self.x) as usize).unwrap_or(' '); if ch != ' ' && self.name.len() < NAME_MAX { self.name.push(ch); g.se("ok"); } else { g.se("no"); } }
-                    else { match self.x { 0..=2 => { self.page = (self.page + 1) % 3; g.se("ok"); } 3..=5 => { self.name = g.rng.pick(&NAMES[self.girl as usize]).chars().collect(); g.se("ok"); } 6..=7 => { self.name.pop(); g.se("cancel"); } _ => if self.name.is_empty() { g.se("no") } else { g.se("ok"); self.step = 2; self.c = Cur::default(); } } } } }
+                if i.on.ok { if self.y < 10 { let ch = self.ch(); if ch != ' ' && self.name.len() < NAME_MAX { self.name.push(ch); g.se("ok"); } else { g.se("no"); } }
+                    else { match self.x { 0..=2 => { self.turn(); g.se("ok"); } 3..=5 => { self.name = g.rng.pick(&NAMES[self.girl as usize]).chars().collect(); g.se("ok"); } 6..=7 => { self.name.pop(); g.se("cancel"); } _ => if self.name.is_empty() { g.se("no") } else { g.se("ok"); self.step = 2; self.c = Cur::default(); } } } } }
             _ => match self.c.step(g, i, 2, 2) { Pick::Back => self.step = 1, Pick::Ok(k) => { self.hard = k == 1; g.se("rank"); let n: String = self.name.iter().collect(); let s = g.rng.next(); g.p = Player::new(&n, self.girl, self.hard, s); quest::new_day(&mut g.p, &mut g.rng); g.p.omens = [0; N_DUNGEONS];
                 let t = Box::new(town_ui::Town::new(g, 0)); g.save(); let m = Msg::new(vec![format!("ようこそ、{}さん。冒険者ギルドへ！", g.p.name), "この町のまわりのダンジョンには、なぜかスライムしかいません。魔王も、さらわれた姫も、とくにいません。".to_string(), "気が向いたら依頼を受けて、もぐって、帰って、眠る。それが ここの冒険者の暮らしです。".to_string(), "まずは雑貨店で武器を買ってみてください。お守りにはヒールの核をはめておきました。それでは、よい一日を！".to_string()]); let mut m = m; m.then = None; return Go::To(Box::new(Two(Some(t), Some(m)))); } _ => {} },
         } Go::Stay
@@ -91,4 +101,11 @@ const END2: [&str; 6] = ["しずくは 目を閉じたまま、ほほえんだ�
 impl Scene for Ending {
     fn tick(&mut self, g: &mut G, i: &Input) -> Go { g.song = "ending"; self.t += 1; let n = if self.last { END2.len() } else { END1.len() }; if i.on.ok && self.t > 40 { self.i += 1; self.t = 0; if self.i >= n { g.p.cleared = true; let v = titles_pages(g); let h = home(g); g.save(); return if v.is_empty() { Go::Reset(h) } else { Go::Reset(Box::new(Two(Some(h), Some(Msg::new(v))))) }; } } Go::Stay }
     fn draw(&self, g: &G, f: &mut Frame) { f.env(DUNGEON[6].env); f.clear(0); for k in 0..60 { let (x, y) = ((k * 131) % 640, (k * 71) % 260); if (g.t as i32 / 20 + k) % 7 > 0 { f.set(x, y, if k % 4 == 0 { 8 } else { 4 }); } } let sq = (g.t / 24 % 2) as i32 * 3; f.spr_ex(if self.last { "boss7" } else { "boss6" }, 232, 70, None, sq); for k in 0..5 { let n = ["m00_", "m01_", "m02_", "m06_", "m12_"][k as usize]; f.spr(&format!("{}{}", n, (g.t / 20 + k as u32) % 2), 120 + k * 94, 222); } let s = if self.last { END2[self.i] } else { END1[self.i] }; let mut y = 282; for l in s.split('\n') { f.text_c(320, y, l, 4); y += 24; } if self.t > 40 && g.t / 20 % 2 == 0 { f.text_c(320, 376, "▼", 8); } }
+}
+#[cfg(test)] mod tests { use super::*;
+    #[test] fn 名前入力のカーソルは空白に乗らない() {
+        for page in 0..3 { for y in 0..11 { for x in 0..10 { for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] { let mut n = Naming { page, x, y, ..Naming::new() }; if n.ch() == ' ' { continue; } n.mv(dx, dy); assert!(n.ch() != ' ', "{page} {x} {y} {dx} {dy}"); n.turn(); assert!(n.ch() != ' ' && n.y >= 0); } } } }
+        let mut n = Naming { y: 10, x: 1, ..Naming::new() }; let mut v = vec![]; for _ in 0..4 { n.mv(1, 0); v.push(n.x); } for _ in 0..4 { n.mv(-1, 0); v.push(n.x); } assert_eq!(v, [3, 6, 8, 0, 8, 6, 3, 0]);
+        let mut n = Naming { page: 2, x: 9, y: 5, ..Naming::new() }; n.mv(0, 1); assert_eq!((n.x, n.y), (9, 10)); n.mv(0, -1); assert_eq!((n.x, n.y), (9, 5));
+    }
 }

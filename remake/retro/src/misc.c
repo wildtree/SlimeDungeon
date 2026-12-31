@@ -24,12 +24,19 @@ static const char *const NAMES[2][5] = {{"アルト", "レオン", "カイ", "�
 static struct { Scene s; u8 step, girl, hard; int page, x, y, n; char nm[NAME_MAX][3]; Cur c; } Na;
 static const char *chr(const char *s, int k) { char *o = keep(3); while (*s && k--) s += LEAD(*s) ? 2 : 1; o[1] = o[2] = 0; if (!*s) { o[0] = ' '; return o; } o[0] = s[0]; if (LEAD(*s)) o[1] = s[1]; return o; }
 static void setname(const char *s) { for (Na.n = 0; *s && Na.n < NAME_MAX; Na.n++) { const char *c = chr(s, 0); mcpy(Na.nm[Na.n], c, 3); s += c[1] ? 2 : 1; } }
+/* カーソルを動かす。空白のますは飛ばし、いちばん下の段(y=10)では項目ごとに動く */
+static const u8 NCOL[5] = {0, 3, 6, 8, 10};
+static int na_blank(void) { return Na.y < 10 && *chr(KANA[Na.page], Na.y * 10 + Na.x) == ' '; }
+static void na_mv(int dx, int dy) {
+    if (dx) { if (Na.y == 10) { int k = 3; while (NCOL[k] > Na.x) k--; Na.x = NCOL[(k + dx + 4) & 3]; } else do Na.x = (Na.x + dx + 10) % 10; while (na_blank()); }
+    if (dy) do Na.y = (Na.y + dy + 11) % 11; while (na_blank()); }
+static void na_turn(void) { Na.page = (Na.page + 1) % 3; while (na_blank()) Na.y--; }
 static int na_tick(Scene *s) {
     int k, ox, oy, i; (void)s; song = M_town;
     if (Na.step == 0) { k = cur_step(&Na.c, 2, 2); if (k == BACK) return g_to(title_new()); if (k >= 0) { se(E_ok); Na.girl = (u8)(k == 1); setname(NAMES[k][(int)below(5)]); Na.step = 1; } return STAY; }
-    if (Na.step == 1) { ox = Na.x; oy = Na.y; if (ON(K_LEFT)) Na.x = (Na.x + 9) % 10; if (ON(K_RIGHT)) Na.x = (Na.x + 1) % 10; if (ON(K_UP)) Na.y = (Na.y + 10) % 11; if (ON(K_DOWN)) Na.y = (Na.y + 1) % 11; if (ox != Na.x || oy != Na.y) se(E_cursor);
-        if (ON(K_CANCEL)) { se(E_cancel); if (Na.n) Na.n--; else Na.step = 0; } if (ON(K_SUB)) Na.page = (Na.page + 1) % 3, se(E_ok); if (ON(K_MENU)) Na.y = 10, Na.x = 9;
-        if (ON(K_OK)) { if (Na.y < 10) { const char *c = chr(KANA[Na.page], Na.y * 10 + Na.x); if (c[0] != ' ' && Na.n < NAME_MAX) mcpy(Na.nm[Na.n++], c, 3), se(E_ok); else se(E_no); } else if (Na.x < 3) Na.page = (Na.page + 1) % 3, se(E_ok); else if (Na.x < 6) setname(NAMES[Na.girl][(int)below(5)]), se(E_ok); else if (Na.x < 8) { if (Na.n) Na.n--; se(E_cancel); } else if (!Na.n) se(E_no); else se(E_ok), Na.step = 2, Na.c.i = Na.c.top = 0; } return STAY; }
+    if (Na.step == 1) { ox = Na.x; oy = Na.y; if (ON(K_LEFT)) na_mv(-1, 0); if (ON(K_RIGHT)) na_mv(1, 0); if (ON(K_UP)) na_mv(0, -1); if (ON(K_DOWN)) na_mv(0, 1); if (ox != Na.x || oy != Na.y) se(E_cursor);
+        if (ON(K_CANCEL)) { se(E_cancel); if (Na.n) Na.n--; else Na.step = 0; } if (ON(K_SUB)) na_turn(), se(E_ok); if (ON(K_MENU)) Na.y = 10, Na.x = 9;
+        if (ON(K_OK)) { if (Na.y < 10) { const char *c = chr(KANA[Na.page], Na.y * 10 + Na.x); if (c[0] != ' ' && Na.n < NAME_MAX) mcpy(Na.nm[Na.n++], c, 3), se(E_ok); else se(E_no); } else if (Na.x < 3) na_turn(), se(E_ok); else if (Na.x < 6) setname(NAMES[Na.girl][(int)below(5)]), se(E_ok); else if (Na.x < 8) { if (Na.n) Na.n--; se(E_cancel); } else if (!Na.n) se(E_no); else se(E_ok), Na.step = 2, Na.c.i = Na.c.top = 0; } return STAY; }
     k = cur_step(&Na.c, 2, 2); if (k == BACK) Na.step = 1; if (k < 0) return STAY; Na.hard = (u8)(k == 1); se(E_rank);
     { char n[34]; Scene *t; Msg *m; n[0] = 0; for (i = k = 0; i < Na.n; i++) scpy(n + k, Na.nm[i], 3), k += slen(Na.nm[i]); player_new(n, Na.girl, Na.hard, rnext()); new_day(); mset(P.omens, 0, sizeof P.omens); t = town_new(0); game_save(); m = msg();
         msg_add(m, fm("ようこそ、%sさん。冒険者ギルドへ！", P.name)); msg_add(m, "この町のまわりのダンジョンには、なぜかスライムしかいません。魔王も、さらわれた姫も、とくにいません。"); msg_add(m, "気が向いたら依頼を受けて、もぐって、帰って、眠る。それが ここの冒険者の暮らしです。"); msg_add(m, "まずは雑貨店で武器を買ってみてください。お守りにはヒールの核をはめておきました。それでは、よい一日を！"); return g_to(two(t, m)); } }
@@ -37,9 +44,9 @@ static void sex_row(void *me, int k, Row *r) { (void)me; r->text = k ? "女性" 
 static void na_draw(Scene *s) {
     int k, x, y; (void)s; d_picpal(P_guild); d_pic(P_guild); d_shade(0, 0, 640, 400, 0); d_rect(400, 0, 240, 400, 0); d_shade(400, 0, 240, 400, 1); d_win(60, 30, 520, 50); d_title(76, 22, "冒険者登録"); d_text(90, 50, "名前", 8); for (k = 0, x = 140; k < NAME_MAX; k++, x += 22) { d_rect(x, 68, 18, 2, 2); if (k < Na.n) d_text(x, 50, Na.nm[k], 4); } d_text(340, 50, !Na.step ? "" : Na.girl ? "女性" : "男性", 4);
     if (Na.step == 0) { d_win(180, 120, 280, 120); d_text(204, 136, "性別を選んでください。", 4); d_text12(204, 156, "(能力に差はありません)", 2); list(204, 178, 160, 2, 2, sex_row, 0, &Na.c, 1); d_rect(390, 178, 48, 48, 0); d_spr(Na.c.i ? S_hero1_0_0 : S_hero0_0_0, 402, 190); }
-    else if (Na.step == 1) { static const char *const L[4] = {"かな/カナ/英", "おまかせ", "消す", "決定"}; static const int X[4] = {146, 268, 356, 420}; static const u8 E[5] = {0, 3, 6, 8, 10}; const char *q = KANA[Na.page]; d_win(130, 96, 380, 292);
+    else if (Na.step == 1) { static const char *const L[4] = {"かな/カナ/英", "おまかせ", "消す", "決定"}; static const int X[4] = {146, 268, 356, 420}; const char *q = KANA[Na.page]; d_win(130, 96, 380, 292);
         for (y = 0; y < 10; y++) for (x = 0; x < 10; x++) { const char *c = chr(q, 0); int px = 152 + x * 32 + (x >= 5 ? 14 : 0), py = 110 + y * 24; if (*q) q += LEAD(*q) ? 2 : 1; if (Na.x == x && Na.y == y) d_rect(px - 5, py - 3, 26, 22, 6); if (*c != ' ') d_text(px, py, c, 4); }
-        for (k = 0; k < 4; k++) { if (Na.y == 10 && Na.x >= E[k] && Na.x < E[k + 1]) d_rect(X[k] - 4, 354, tw(L[k]) + 8, 20, 6); d_text(X[k], 356, L[k], 8); } }
+        for (k = 0; k < 4; k++) { if (Na.y == 10 && Na.x >= NCOL[k] && Na.x < NCOL[k + 1]) d_rect(X[k] - 4, 354, tw(L[k]) + 8, 20, 6); d_text(X[k], 356, L[k], 8); } }
     else { d_win(110, 110, 420, 170); d_text(130, 124, "どんなふうに暮らしますか？", 4); list(130, 150, 380, 2, 2, hard_row, 0, &Na.c, 1); d_para(130, 200, 46, Na.c.i ? "たおれたら そこでおしまい。記録も消えます。覚悟のある冒険者向けです。" : "たおれても 救助隊が町へ運んでくれます。お金の1割と、身についていない経験の半分を失います。", 8); } }
 Scene *naming_new(void) { mset(&Na, 0, sizeof Na); Na.s.tick = na_tick; Na.s.draw = na_draw; return &Na.s; }
 
