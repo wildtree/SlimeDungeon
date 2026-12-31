@@ -14,6 +14,7 @@ void hw_show(int p, const u16 *q) { shown_ = p; memcpy(pal_, q, 32); } void hw_p
 static void ck(int xb, int y, int n) { if (xb < 0 || y < 0 || y >= 400 || xb + n > 80 || n < 0) { fprintf(stderr, "画面の外: %d %d %d\n", xb, y, n); abort(); } }
 void hw_mask(int xb, int y, const u8 *m, int n, int c) { int i, k; ck(xb, y, n); for (k = 0; k < 4; k++) for (i = 0; i < n; i++) if (c >> k & 1) V(k)[i] |= m[i]; else V(k)[i] &= ~m[i]; }
 void hw_row(int xb, int y, const u8 *m, const u8 *p, int st, int n) { int i, k; ck(xb, y, n); for (k = 0; k < 4; k++, p += st) for (i = 0; i < n; i++) V(k)[i] = m ? (V(k)[i] & ~m[i]) | (p[i] & m[i]) : p[i]; }
+void hw_cut(int xb, int y, const u8 *s, int wb, int n, int h, int fl, int and8) { u8 m[80]; int i; for (; h--; y++, s += wb * 5) { for (i = 0; i < n; i++) m[i] = s[i] & and8; if (fl >= 0) hw_mask(xb, y, m, n, fl); else hw_row(xb, y, m, s + wb, wb, n); } }
 void hw_blk(int xb, int y, const u8 *p, int st, int ps, int n, int h) { for (; h--; y++, p += st) hw_row(xb, y, 0, p, ps, n); }
 void hw_fill(int x0, int y0, int x1, int y1, int c, int pat) { int x, y, k; if (x0 < 0 || y0 < 0 || x1 > 640 || y1 > 400) abort(); for (y = y0; y < y1; y++) for (x = x0; x < x1; x++) if (!pat || !((x + y) & 1)) for (k = 0; k < 4; k++) { u8 *q = &vram[pg][k][y * 80 + (x >> 3)], b = 128 >> (x & 7); if (c >> k & 1) *q |= b; else *q &= ~b; } }
 void hw_ank(int c, u8 *o) { memcpy(o, fnt + (c >= 32 && c < 127 ? c - 32 : 0) * 16, 16); }

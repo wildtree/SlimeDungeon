@@ -5,7 +5,7 @@
 typedef struct Scene Scene; struct Scene { int (*tick)(Scene *); void (*draw)(Scene *); void (*fin)(Scene *); u8 over; };
 enum { STAY, POP, TO, PUSH, RESET }; extern Scene *go;
 int g_to(Scene *s); int g_push(Scene *s); int g_reset_to(Scene *s);
-extern u16 on, held; extern int song, slot, tmp, fade; extern u32 T; extern char tale[33]; extern u8 exact, lib_fixed; /* exact: Rust 版と同じ光り方(比べるとき) */
+extern u16 on, held; extern int song, slot, tmp, fade; extern u32 T; extern char tale[33]; extern int lag; /* 描くのが遅れたとき、一度に進めてよいコマ数。場面が毎コマ決める */ extern u8 exact, lib_fixed; /* exact: Rust 版と同じ光り方(比べるとき) */
 #define ON(k) (on & (k))
 #define YES (on & (K_OK | K_CANCEL))
 #define BLINK(n) (T / (n) % 2 == 0)

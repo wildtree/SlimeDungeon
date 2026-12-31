@@ -1,7 +1,7 @@
 /* 町。左に絵、右に一覧 */
 #include "ui.h"
 enum { WALK, PLACES, QUESTS, REPORT, TITLES, BUYITEM, BUYGEAR, SELL, CRAFT, CRAFTK, PLUS, MELT, BREW, FUSE, MEALS, GATES };
-static struct { Scene s; struct { int m, a; Cur c; } st[5]; int n, place, still; char say[256]; } W;
+static struct { Scene s; struct { int m, a; Cur c; } st[5]; int n, place; char say[256]; } W;
 static const char *const MENU[5][7] = {{"依頼を受ける", "依頼を報告する", "昇級の相談", "称号をえらぶ", "シナリオに挑む", "ギルドを支援する", 0}, {"道具を買う", "装備を買う", "売る", "大きいかばん", "店を支援する", 0}, {"装備を作る", "装備を鍛える", "装備をほどく", "工房を支援する", 0}, {"薬を調合する", "核を合成する", "薬局を支援する", 0}, {"泊まる", "食事をする", "うわさ話を聞く", "宿を支援する", 0}};
 static const char *const HELLO[6] = {"いらっしゃいませ！ 今日はどうされますか？", "いらっしゃい！ しっぽはさわらないでね。", "おう、よく来たな。金属はあるか？", "あら、いらっしゃい。核の調子はどう？", "おかえりなさい。お部屋、空いてますよ。", "ひんやりとした風が吹いてくる……。"};
 static const char *const RUMOR[16] = {"眠っている敵にはかならず会心が出るそうですよ。", "敵の頭の上のしるし、あれは次にやることなんですって。", "「ためる」を見たら防御。ひるませれば止められるとか。", "プリンスライムは斬るとふえるの。経験値もふえるのよ。", "はがねよりかたいメタルスライムも「かち割り」ならいちころだとか。", "同じ核でも、武器・鎧・お守りで はたらきがちがうそうですよ。", "お守りに核をはめると魔法が使えるんですって。杖なら威力もぐんと上がるとか。", "眠っている敵に触れると先制できるの。うしろから来られると逆ですけど。", "経験は、ひと晩眠らないと身につかないんですよ。", "ギルドのお触れは毎日変わるから、出かける前に見るといいわ。", "とげのある子には槍がいいそうですよ。とどくから。", "きりスライムには霧の核をはめた武器が効くんですって。", "おやつをあげると、おれいに核をくれるの。かわいいでしょう？", "町を支援してくださると、お店の品ぞろえがよくなるんですよ。", "たおした数だけ図鑑がくわしくなって、その相手に強くなれるそうよ。", "いらない装備は鍛冶屋でほどくと鉱石にもどりますよ。"};
@@ -81,14 +81,14 @@ static int act(int m, int a, int k) {
     case FUSE: if (!cores_at(k, &i, &l)) return STAY; r = fuse(i, l); if (terr) { se(E_no); return say_one(r); } se(E_magic); v = msg_add(msg(), r); titles_pages(v); return msg_push(v); case MEALS: r = eat(k); se(terr ? E_no : E_heal); return say_one(r); }
     if (!dungeon_open(k)) { se(E_no); return STAY; } if (!P.worn[0]) { se(E_no); return say_one("武器を持っていない。雑貨店で買って、装備してから出かけよう。"); } se(E_stairs); P.in_dive = 1; game_save(); dive_new(k); return g_reset_to(field_new()); }
 static int tw_tick(Scene *s) {
-    int m, i, k, a; Cur *c; (void)s; song = M_town; if (W.still < 1000) W.still++; if (take_news()) { se(E_quest); return msg_push(msg_news()); } if (ON(K_MENU)) { se(E_ok); return g_push(menu_new()); } m = W.st[W.n - 1].m; a = W.st[W.n - 1].a; c = &W.st[W.n - 1].c; i = c->i; k = cur_step(c, nrows(m), 11); if (c->i != i) W.say[0] = 0, W.still = 0; if (m == WALK) W.place = c->i;
+    int m, i, k, a; Cur *c; (void)s; song = M_town; if (take_news()) { se(E_quest); return msg_push(msg_news()); } if (ON(K_MENU)) { se(E_ok); return g_push(menu_new()); } m = W.st[W.n - 1].m; a = W.st[W.n - 1].a; c = &W.st[W.n - 1].c; i = c->i; k = cur_step(c, nrows(m), 11); if (c->i != i) W.say[0] = 0; if (m == WALK) W.place = c->i;
     if (k >= 0) return act(m, a, k); if (k == BACK) { W.say[0] = 0; if (W.n > 1) { W.n--; if (W.n == 1) game_save(); return STAY; } return ask("題名の画面にもどりますか？(記録は残ります)", "やめる", "もどる", leave_act); } return STAY; }
-/* 町を歩いているあいだは、立ち止まるまで次の絵を読まない */
-static int shownp = -1;
+/* 絵はディスクから読むので、町を歩いているあいだは前の絵のままにして、入った所の絵だけを読む。入ったら先に一覧を出し、絵はその次のコマで */
+static int shownp = -1; static u8 wait_;
 static void tw_draw(Scene *s) {
     static const char *const H[16] = {"町を歩く", "", "依頼を受ける", "報告", "称号", "買う", "買う", "売る", "作る", "作る", "鍛える", "ほどく", "調合", "核の合成", "食事", "どこへ行く？"}; static int pics[6]; static u8 ok; int m = W.st[W.n - 1].m, n, h, small, lh, k, p; const char *t; Line l[MAXL]; const Cur *c = &W.st[W.n - 1].c; (void)s; if (!ok) { for (ok = 1, k = 0; k < 6; k++) for (p = 0; p < N_PIC; p++) { static const char *const PN[N_PIC] = {"battle", "dungeon", "guild", "hotel", "pharmacy", "rip", "shop", "smith", "title"}; if (!scmp(PN[p], PLACE_PIC[k])) pics[k] = p; } }
-    p = W.place; if (m == WALK && W.still < 12 && !exact && shownp >= 0 && !pic_ready(pics[p])) p = shownp; shownp = p; d_picpal(pics[p]); d_pic(pics[p]);
+    p = W.place; if (!exact && shownp >= 0 && p != shownp && (m == WALK || !wait_)) p = shownp, wait_ = m != WALK; else wait_ = 0; shownp = p; d_picpal(pics[p]); d_pic(pics[p]);
     t = info(m, W.st[W.n - 1].a, c->i); n = wrap(t, 46, l); small = n > 4; if (small) n = wrap(t, 62, l); lh = small ? 15 : 19; h = MAX(24 + lh * n, 66); d_win(4, 396 - h, 392, h); for (k = 0; k < n; k++) if (small) d_text12(16, 396 - h + 13 + k * lh, lstr(&l[k]), 4); else d_text(16, 396 - h + 13 + k * lh, lstr(&l[k]), 4);
     d_rect(400, 0, 240, 400, 0); d_win(400, 0, 240, 62); d_text(412, 11, fm("%ld日目", P.day), 4); d_spr(S_coin, 510, 10); d_textr(628, 11, fm("%ldG", P.gold), 8); d_text12(412, 34, fm("%ldpt  依頼%d/%d  かばん%ld/%ld", P.gp, quest_taken(), quest_cap(), item_count(), P.bag_size), 4);
     d_win(400, 62, 240, 236); d_title(412, 66, m == PLACES ? PLACE[W.place] : H[m]); n = nrows(m); if (!n) d_text(416, 100, "なにもありません。", 2); list(408, 90, 220, 11, n, row, &W.st[W.n - 1].m, c, 1); d_win(400, 298, 240, 102); status_panel(412, 309); d_text12(412, 366, fm("経験 %ld/%ld  しずく %ld", P.exp, exp_need(P.lv), P.drops), 4); d_text12(412, 381, fm("称号 %s", title_name()), 8); d_text12(570, 381, "S:手帳", 2); }
-Scene *town_new(int place) { mset(&W, 0, sizeof W); W.s.tick = tw_tick; W.s.draw = tw_draw; W.n = 1; W.place = place; W.st[0].c.i = place; W.still = 99; return &W.s; }
+Scene *town_new(int place) { mset(&W, 0, sizeof W); W.s.tick = tw_tick; W.s.draw = tw_draw; W.n = 1; W.place = place; W.st[0].c.i = place; shownp = -1; return &W.s; }

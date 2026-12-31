@@ -74,6 +74,7 @@ void hw_pal(const u16 *pal);
 void HWC hw_mask(int xb, int y, const u8 *m, int n, int c);         /* m の立っている点を色 c に。xb は8ドット単位 */
 void HWC hw_row(int xb, int y, const u8 *m, const u8 *p, int st, int n);  /* 4枚のプレーン p, p+st, .. を。m が 0 なら抜きなし */
 void HWC hw_spr(int xb, int y, int sh, const u8 *s, int wb, int h, int fl);   /* 小さな絵(抜き型と4枚)を sh ドットずらして置く。fl が 0 以上ならその色で塗りつぶす。FAST_SPR のときだけ使う */
+void HWC hw_cut(int xb, int y, const u8 *s, int wb, int n, int h, int fl, int and8);   /* 8ドットにそろった絵(抜き型と4枚が wb ずつ並んだ行)から、横 n バイト縦 h 行。fl は hw_spr と同じ。and8: 抜き型にかける型 */
 void HWC hw_blk(int xb, int y, const u8 *p, int st, int ps, int n, int h);   /* すきまのない絵。p: 1枚目のプレーン(次は ps 先)、行は st おき。横 n バイト、縦 h */
 void HWC hw_fill(int x0, int y0, int x1, int y1, int c, int pat);   /* pat 1: (x+y) が偶数の点だけ */
 void hw_kanji(u16 c, u8 *o); void hw_ank(int c, u8 *o);         /* 16x16 / 8x16 */

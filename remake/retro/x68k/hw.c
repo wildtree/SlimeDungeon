@@ -23,6 +23,11 @@ void hw_mask(int xb, int y, const u8 *m, int n, int c) { u8 *d = base + y * 128 
 void hw_row(int xb, int y, const u8 *m, const u8 *p, int st, int n) { u8 *d = base + y * 128 + xb; int i, k; if (!m) { for (k = 0; k < 4; k++, d += PL, p += st) mcpy(d, p, n); return; }
     for (k = 0; k < 4; k++, d += PL, p += st) { const u8 *a = m, *s = p; u8 *t = d; for (i = n; i; i--, t++) { u8 v = *a++, w = *s++; if (v == 255) *t = w; else if (v) *t = (u8)((*t & ~v) | (w & v)); } } }
 void hw_blk(int xb, int y, const u8 *p, int st, int ps, int n, int h) { u8 *d = base + y * 128 + xb; int j, k, i; for (k = 0; k < 4; k++, d += PL, p += ps) { const u8 *s = p; u8 *t = d; if (n == 3) for (j = h; j; j--, t += 128, s += st) t[0] = s[0], t[1] = s[1], t[2] = s[2]; else for (j = h; j; j--, t += 128, s += st) for (i = 0; i < n; i++) t[i] = s[i]; } }
+void hw_cut(int xb, int y, const u8 *s, int wb, int n, int h, int fl, int and8) {
+    u8 *d = base + y * 128 + xb; int k, r, i, st = wb * 5 - n; for (k = 0; k < 4; k++, d += PL) { const u8 *m = s, *p = s + wb * (k + 1); u8 *t = d; u8 z = (u8)and8;
+        if (fl < 0) for (r = h; r; r--, m += st, p += st, t += 128 - n) for (i = n; i; i--, t++, p++) { u8 v = *m++ & z; if (v == 255) *t = *p; else if (v) *t = (u8)((*t & ~v) | (*p & v)); }
+        else if (fl >> k & 1) for (r = h; r; r--, m += st, t += 128 - n) for (i = n; i; i--, t++) { u8 v = *m++ & z; if (v) *t |= v; }
+        else for (r = h; r; r--, m += st, t += 128 - n) for (i = n; i; i--, t++) { u8 v = *m++ & z; if (v) *t &= (u8)~v; } } }
 void hw_spr(int xb, int y, int sh, const u8 *s, int wb, int h, int fl) {
     u8 *d = base + y * 128 + xb; int j, k, i, st = wb * 5; for (k = 0; k < 4; k++, d += PL) { const u8 *m = s, *p = s + wb * (k + 1); u8 *t = d; int on = fl >> k & 1;
         for (j = h; j; j--, t += 128, m += st, p += st) for (i = 0; i < wb; i++) { u8 v = m[i], w; u16 a, b; if (!v) continue; w = fl < 0 ? p[i] : on ? 255 : 0; w &= v; a = (u16)((u16)(v << 8) >> sh); b = (u16)((u16)(w << 8) >> sh); t[i] = (u8)((t[i] & ~(a >> 8)) | b >> 8); if ((u8)a) t[i + 1] = (u8)((t[i + 1] & ~a) | (u8)b); } } }
@@ -51,7 +56,7 @@ void main68(void) {
     sd = vc = 0;
 #endif
     game_init(sd ^ vc); last = vc;
-    for (;;) { t = vc; n = (u16)(t - last); if (!n) continue; last = t; if (n > 4) n = 4; while (n--) { game_tick(hw_keys()); if (song != sg) hw_song(sg = song); } game_draw(); fcnt++;
+    for (;;) { t = vc; n = (u16)(t - last); if (!n) continue; last = t; if (n > lag) n = lag; lag = 4; while (n--) { game_tick(hw_keys()); if (song != sg) hw_song(sg = song); } game_draw(); fcnt++;
 #ifdef PROF
         D.nf = 0;
 #endif

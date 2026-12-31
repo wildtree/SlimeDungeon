@@ -31,7 +31,6 @@ void art_need(int s) { if (s >= N_SMALL && !big[s - N_SMALL]) { const BigT *b = 
 static const u8 *spr_get(int s, int *w, int *h) { if (s < N_SMALL) { *w = SMALL[s].w; *h = SMALL[s].h; return small + SMALL[s].off; } art_need(s); s -= N_SMALL; used[s] = clk; *w = BIG[s].w; *h = BIG[s].h; return big[s]; }
 int spr_id(const char *n) { int i; for (i = 0; i < N_SPR; i++) if (!scmp(SPR_NAME[i], n)) return i; return -1; }
 static int bdp = -1;
-int pic_ready(int p) { return p == bdp || picz[p] != 0; }
 static u8 *pic_get(int p) { if (!picz[p]) { u8 *d = art_read(PICT[p].off, PICT[p].len, &picb[p]); if (!d) return 0; picz[p] = d; } picu[p] = clk; picnow = p; return picz[p]; }
 
 /* ================================================================ 命令の並び */
@@ -50,6 +49,7 @@ void g_begin(void) { cur = spare; cur->n = cur->sn = cur->bn = 0; clk++; }
 void d_master(void) { mcpy(pal, MASTER, 32); }
 void d_env(const u16 *e) { d_master(); pal[3] = e[0]; pal[14] = e[1]; pal[15] = e[2]; }
 void d_picpal(int p) { mcpy(pal, PICT[p].pal, 32); }
+void d_tint(int c) { int i, k; u16 t = pal[c]; for (i = 0; i < 16; i++) { u16 v = 0; for (k = 0; k < 12; k += 4) v |= (u16)((((pal[i] >> k & 15) * 5 + (t >> k & 15) * 3) >> 3) << k); pal[i] = v; } }
 void d_rect(int x, int y, int w, int h, int c) { if (w > 0 && h > 0) put(O_RECT, x, y, w, h, c); }
 void d_clear(int c) { d_rect(0, 0, 640, 400, c); }
 void d_shade(int x, int y, int w, int h, int c) { put(O_SHADE, x, y, w, h, c); }
@@ -107,17 +107,20 @@ static const u8 BAY[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5}
 static void srow(int x, int y, const u8 *s, int wb, int fl, int and4) {
     static const u8 *ls_; static u8 any; int sh = x & 7, xb = x >> 3, a, b, i, k, n = wb + (sh ? 1 : 0); if (y < cy0 || y >= cy1) return;
     a = cx0 >> 3; b = cx1 >> 3; a = a > xb ? a - xb : 0; b = b < xb + n ? b - xb : n; if (a >= b) return;
-    if (s) { const u8 *m = s; u8 *o = mb + a, l; ls_ = s; any = 0; if (!sh) for (m += a, i = b - a; i; i--) any |= *o++ = *m++; else { l = a ? m[a - 1] : 0; for (i = a; i < b; i++) { u8 c = i < wb ? m[i] : 0, v = (u8)(((u16)((u16)l << 8 | c)) >> sh); any |= *o++ = v; l = c; } }
+    if (!sh) { if (s) ls_ = s; hw_cut(xb + a, y, ls_ + a, wb, b - a, 1, fl, and4 << 4 | and4); return; }
+    if (s) { const u8 *m = s; u8 *o = mb + a, l; ls_ = s; any = 0; { l = a ? m[a - 1] : 0; for (i = a; i < b; i++) { u8 c = i < wb ? m[i] : 0, v = (u8)(((u16)((u16)l << 8 | c)) >> sh); any |= *o++ = v; l = c; } }
         if (any && and4 != 15) { u8 t = (u8)(and4 << 4 | and4); t = (u8)(t >> (sh & 3) | t << (4 - (sh & 3))); for (i = a; i < b; i++) mb[i] &= t; }
-        if (any && fl < 0 && sh) for (k = 0; k < 4; k++) { const u8 *p = s + wb * (k + 1); o = rb[k] + a; l = a ? p[a - 1] : 0; for (i = a; i < b; i++) { u8 c = i < wb ? p[i] : 0; *o++ = (u8)(((u16)((u16)l << 8 | c)) >> sh); l = c; } } }
+        if (any && fl < 0) for (k = 0; k < 4; k++) { const u8 *p = s + wb * (k + 1); o = rb[k] + a; l = a ? p[a - 1] : 0; for (i = a; i < b; i++) { u8 c = i < wb ? p[i] : 0; *o++ = (u8)(((u16)((u16)l << 8 | c)) >> sh); l = c; } } }
     if (!any) return; if (fl >= 0) { hw_mask(xb + a, y, mb + a, b - a, fl); return; }
-    if (!sh) { hw_row(xb + a, y, mb + a, ls_ + wb + a, wb, b - a); return; }
     hw_row(xb + a, y, mb + a, rb[0] + a, sizeof rb[0], b - a); }
 static int bayer(int r, int t) { int k, v = 0; for (k = 0; k < 4; k++) if (BAY[(r & 3) * 4 + k] >= t) v |= 8 >> k; return v; }
 static void cspr(const Op *o) { int w, h, r; const u8 *s = spr_get(o->a, &w, &h); int wb = w >> 3, st = wb * 5; if (!s) return;
 #ifdef FAST_SPR
     if (h == o->h && w <= 32 && o->x >= cx0 && o->y >= cy0 && o->x + w + 8 <= cx1 && o->y + h <= cy1) { hw_spr(o->x >> 3, o->y, o->x & 7, s, wb, h, o->b); return; }
 #endif
+    if (!(o->x & 7)) {          /* そろっていれば、続いている行はまとめて置く。o->h は h より小さいことがある(つぶれた形) */
+        int xb = o->x >> 3, a = MAX((cx0 >> 3) - xb, 0), b = MIN((cx1 >> 3) - xb, wb), e = MIN(o->h, cy1 - o->y), z, q; if (a >= b) return;
+        for (r = MAX(cy0 - o->y, 0); r < e; r = q) { z = (int)((N)r * h / o->h); if (h == o->h) q = e; else for (q = r + 1; q < e && (int)((N)q * h / o->h) - z == q - r; q++) ; hw_cut(xb + a, o->y + r, s + z * st + a, wb, b - a, q - r, o->b, 255); } return; }
     if (h == o->h) { r = cy0 > o->y ? cy0 - o->y : 0; for (; r < h && o->y + r < cy1; r++) srow(o->x, o->y + r, s + r * st, wb, o->b, 15); } else for (r = 0; r < o->h; r++) srow(o->x, o->y + r, s + (r * h / o->h) * st, wb, o->b, 15); }
 static void cmelt(const Op *o) { int w, h, r; const u8 *s = spr_get(o->a, &w, &h); int wb = w >> 3; if (s) for (r = 0; r < o->h; r++) srow(o->x, o->y + r, s + (r * h / o->h) * wb * 5, wb, -1, bayer(r, o->c)); }
 static void cbig(const Op *o) {

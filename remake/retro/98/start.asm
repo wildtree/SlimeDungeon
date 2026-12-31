@@ -278,6 +278,107 @@ z9:     pop es
         ret
 _hw_spr endp
 
+; void hw_cut(int xb, int y, const u8 far *s, int wb, int n, int h, int fl, int and8)
+; 抜き型の所を色 0 (か fl)で塗ってから、4枚を重ねる。2バイトずつ
+public _hw_cut
+_hw_cut proc far
+        push bp
+        mov bp, sp
+        sub sp, 10
+        push si
+        push di
+        push ds
+        push es
+        cld
+        imul di, word ptr [bp+8], 80
+        add di, [bp+6]
+        mov [bp-2], di
+        mov ax, 80
+        sub ax, [bp+16]
+        mov [bp-6], ax                  ; 画面の次の行まで
+        mov ax, [bp+14]
+        mov bx, ax
+        shl ax, 2
+        add ax, bx
+        sub ax, [bp+16]
+        mov [bp-8], ax                  ; 絵の次の行まで(同じ枚)
+        mov dl, [bp+22]
+        mov dh, dl
+        mov ax, [bp+20]
+        or ax, ax
+        jns c0
+        xor ax, ax
+c0:     call setgc
+        mov ax, 0A800h
+        mov es, ax
+        lds si, [bp+10]
+        mov bx, [bp+18]
+c1:     mov cx, [bp+16]
+        shr cx, 1
+        jz c4
+c2:     lodsw
+        and ax, dx
+        jz c3
+        mov es:[di], ax
+c3:     inc di
+        inc di
+        loop c2
+c4:     test byte ptr [bp+16], 1
+        jz c6
+        lodsb
+        and al, dl
+        jz c5
+        mov es:[di], al
+c5:     inc di
+c6:     add di, [bp-6]
+        add si, [bp-8]
+        dec bx
+        jnz c1
+        cmp word ptr [bp+20], 0
+        jge cx_
+        call offgc
+        mov word ptr [bp-4], 0
+d1:     mov bx, [bp-4]
+        mov ax, ss:vseg[bx]
+        mov es, ax
+        mov di, [bp-2]
+        mov si, [bp+14]
+        add [bp+10], si
+        mov si, [bp+10]
+        mov bx, [bp+18]
+d2:     mov cx, [bp+16]
+        shr cx, 1
+        jz d5
+d3:     lodsw
+        and ax, dx
+        jz d4
+        or es:[di], ax
+d4:     inc di
+        inc di
+        loop d3
+d5:     test byte ptr [bp+16], 1
+        jz d7
+        lodsb
+        and al, dl
+        jz d6
+        or es:[di], al
+d6:     inc di
+d7:     add di, [bp-6]
+        add si, [bp-8]
+        dec bx
+        jnz d2
+        add word ptr [bp-4], 2
+        cmp word ptr [bp-4], 8
+        jb d1
+cx_:    pop es
+        pop ds
+        pop di
+        pop si
+        mov sp, bp
+        pop bp
+        ret
+_hw_cut endp
+
 ; void hw_blk(int xb, int y, const u8 far *p, int st, int ps, int n, int h)
 public _hw_blk
 _hw_blk proc far

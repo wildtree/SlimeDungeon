@@ -45,7 +45,7 @@ void main98(void) {
     sd = vc = 0;
 #endif
     game_init(sd ^ vc); last = vc;
-    for (;;) { t = vc; n = (int)(t - last); if (n <= 0) continue; last = t; if (n > 4) n = 4; while (n--) { game_tick(hw_keys()); if (song != sg) hw_song(sg = song); } game_draw(); fcnt++;
+    for (;;) { t = vc; n = (int)(t - last); if (n <= 0) continue; last = t; if (n > lag) n = lag; lag = 4; while (n--) { game_tick(hw_keys()); if (song != sg) hw_song(sg = song); } game_draw(); fcnt++;
 #ifdef PROF
         D.nf = 0;
 #endif

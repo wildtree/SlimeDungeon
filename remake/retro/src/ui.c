@@ -1,5 +1,5 @@
 #include "ui.h"
-u16 on, held; int song, slot, tmp, fade; u32 T; char tale[33]; Scene *go; u8 exact, lib_fixed;
+u16 on, held; int song, slot, tmp, fade, lag = 4; u32 T; char tale[33]; Scene *go; u8 exact, lib_fixed;
 static Scene *stack[12]; static int sn; static u16 last; static int rep[4];
 int g_to(Scene *s) { go = s; return TO; } int g_push(Scene *s) { go = s; return PUSH; } int g_reset_to(Scene *s) { go = s; return RESET; }
 static void drop(Scene *s) { if (s && s->fin) s->fin(s); }
