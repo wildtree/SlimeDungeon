@@ -399,7 +399,7 @@ checksum = "0c87e182de0887fd5361989c677c4e8f5000cd9491d6d563161a8f3a5519fc7f"
 
 [[package]]
 name = "devtools"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "slime_core",
 ]
@@ -1632,18 +1632,18 @@ checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
 
 [[package]]
 name = "slime_android"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "slime_core",
 ]
 
 [[package]]
 name = "slime_core"
-version = "2.0.0"
+version = "2.0.1"
 
 [[package]]
 name = "slime_dungeon"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "cpal",
  "gilrs",
@@ -1654,7 +1654,7 @@ dependencies = [
 
 [[package]]
 name = "slime_web"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "slime_core",
 ]

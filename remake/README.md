@@ -56,6 +56,8 @@ C級になってギルドを支援すると、ギルドの「シナリオに挑�
 
 版の番号は、WindowsとLinuxは `desktop/Cargo.toml`、Webは `web/Cargo.toml`、Androidは `android/Cargo.toml` の `version` です。
 
+配布物には、`packaging/licenses/` のライセンス文が入ります。`Cargo.lock` の部品が変わったときや、Rust を新しくしたときは、`tools/gen_licenses.py` で作り直します(使い方はその先頭に)。
+
 ### Windows
 
 Inno Setup 7 を使います。ふつうは自分だけに(管理者の許可なしで)入り、全員用も選べます。アンインストールしても記録は残ります。
@@ -67,7 +69,7 @@ Ubuntuなどの上(WSLでもよい)で作ります。
 ```
 sudo apt install cargo dpkg-dev pkg-config libasound2-dev libudev-dev
 sh packaging/linux/build-deb.sh
-sudo apt install ./dist/slimedungeon_2.0.0_amd64.deb
+sudo apt install ./dist/slimedungeon_2.0.1_amd64.deb
 ```
 
 Ubuntu 26.04で作ったものは、glibc 2.39以上(Ubuntu 24.04、Debian 13 など)に入ります。もっと古いLinuxに入れたいときは、その古いLinuxの上で作ります。
@@ -177,7 +179,9 @@ cargo run --release -p devtools -- duels 12          # シナリオの決闘の�
 - 絵と文字は `core/assets/` に約1.7MB。メモリの少ない機種では必要な分だけ読む形への変更が要る
 - 640KBの機種に移した例が [retro/](retro/README.md)
 
-## 借りているもの
+## ライセンス
 
-- 町・題名・墓・戦闘背景の絵: 前の版の `assets` を640x400・16色に変換
+[MIT ライセンス](../LICENSE)です。ただし、下の絵とフォント、組みこんだ部品は別です。くわしくは [NOTICE.md](../NOTICE.md)。
+
+- 町・題名・墓・戦闘背景の絵: 前の版の `assets` を640x400・16色に変換したもの。Google Gemini が生成した絵で、MIT ライセンスには含めません
 - 文字: 東雲フォント(パブリックドメイン。`art/font/` に原本と文書)

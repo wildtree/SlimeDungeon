@@ -19,7 +19,7 @@ def main():
     if subprocess.run(["cargo", "build", "--release", "-p", "slime_web", "--target", WASM], cwd=ROOT).returncode: sys.exit("エラー: cargo build が失敗しました")
     ver = re.search(r'^version\s*=\s*"(.+?)"', (HERE / "Cargo.toml").read_text("utf-8"), re.M)[1]
     shutil.rmtree(OUT, ignore_errors=True); shutil.copytree(HERE / "static", OUT, ignore=shutil.ignore_patterns("sw.js"))
-    shutil.copy(pathlib.Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")) / WASM / "release/slime_web.wasm", OUT / "slime.wasm"); (OUT / "icons").mkdir()
+    shutil.copy(pathlib.Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")) / WASM / "release/slime_web.wasm", OUT / "slime.wasm"); (OUT / "icons").mkdir(); shutil.copy(ROOT / "packaging/licenses/web.txt", OUT / "LICENSES.txt")
     for n in ("slimedungeon-32", "slimedungeon-192", "slimedungeon-512", "maskable-512"): shutil.copy(ROOT / f"packaging/icons/{n}.png", OUT / "icons")
     # ファイルの一覧と中身の印を埋める。中身が変われば、遊んでいる人に更新の知らせが出る
     files = sorted(p.relative_to(OUT).as_posix() for p in OUT.rglob("*") if p.is_file()); h = hashlib.sha256()

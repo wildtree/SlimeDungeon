@@ -4,6 +4,8 @@
 #include "ui.h"
 #include "snd.h"
 int boot_drv, drives = 2; u16 prog_sec, heap_seg; extern void __cdecl far gc_off(void);
+/* この版に入っている Open Watcom の実行時ライブラリの断り書き(ライセンスの決まりで、本体の中にも置く) */
+const char watcom_notice[] = "Contains parts of the Open Watcom C runtime library, under the Sybase Open Watcom Public License 1.0. Source: https://github.com/open-watcom/open-watcom-v2 - see LICENSE.TXT";
 volatile u16 vc, fcnt; static volatile u8 pend, latch; static u8 ppage; static u16 ppal[16], pshown[16];
 /* ---- 割り込み: 1/200秒の時計と、画面の書きかえの合図 */
 static void __interrupt far timer(void) { snd_tick(); outp(0x00, 0x20); }

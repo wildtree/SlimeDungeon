@@ -102,6 +102,7 @@ def main():
     with zipfile.ZipFile(work / "unsigned.apk", "a") as z:
         z.write(work / "dex/classes.dex", "classes.dex", zipfile.ZIP_DEFLATED)
         for abi, f in libs.items(): z.write(f, f"lib/{abi}/{f.name}", zipfile.ZIP_STORED)
+        z.write(ROOT / "packaging/licenses/android.txt", "assets/LICENSES.txt", zipfile.ZIP_DEFLATED)
     run(tool("zipalign"), "-f", "-P", "16", "4", work / "unsigned.apk", work / "aligned.apk")
     apk = dist / f"SlimeDungeon-{version}-android{'' if o.release else '-debug'}.apk"
     run(tool("apksigner"), "sign", "--ks", ks, "--ks-key-alias", alias, "--ks-pass", "env:SLIME_KS_PASS", "--key-pass", "env:SLIME_KEY_PASS_", "--v4-signing-enabled", "false", "--out", apk, work / "aligned.apk", env=secret)
@@ -113,6 +114,7 @@ def main():
             for n in i.namelist(): z.writestr("manifest/AndroidManifest.xml" if n == "AndroidManifest.xml" else n, i.read(n))
             z.write(work / "dex/classes.dex", "dex/classes.dex")
             for abi, f in libs.items(): z.write(f, f"lib/{abi}/{f.name}")
+            z.write(ROOT / "packaging/licenses/android.txt", "assets/LICENSES.txt")
         aab = dist / f"SlimeDungeon-{version}-android.aab"; aab.unlink(missing_ok=True)
         run(java("java"), "-jar", bt, "build-bundle", f"--modules={base}", f"--output={aab}")
         run(java("jarsigner"), "-keystore", ks, "-storepass:env", "SLIME_KS_PASS", "-keypass:env", "SLIME_KEY_PASS_", "-sigalg", "SHA256withRSA", "-digestalg", "SHA-256", aab, alias, env=secret); print(aab)

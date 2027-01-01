@@ -1,6 +1,6 @@
 ﻿; スライムダンジョンのWindows用インストーラー(Inno Setup 7)
 ; packaging\windows\build.ps1 から使う。手で動かすなら:
-;   ISCC.exe /DAppVersion=2.0.0 packaging\windows\slimedungeon.iss
+;   ISCC.exe /DAppVersion=2.0.1 packaging\windows\slimedungeon.iss
 ; 記録は %APPDATA%\WildTreeJP\SlimeDungeon2 にあり、アンインストールしても消さない。
 
 #ifndef AppVersion
@@ -47,6 +47,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 [Files]
 Source: "{#SourceExe}"; DestDir: "{app}"; DestName: "{#AppExe}"; Flags: ignoreversion
+Source: "..\licenses\windows.txt"; DestDir: "{app}"; DestName: "LICENSES.txt"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\{cm:GameName}"; Filename: "{app}\{#AppExe}"

@@ -12,9 +12,9 @@ static int ti_tick(Scene *s) {
     if (Ti.mode == 3 && heads[k].on) { se(E_ok); slot = k; return ask(fm("%s(Lv%ld)の記録を消しますか？ もとには戻せません。", heads[k].name, heads[k].lv), "やめる", "消す", del_act); } se(E_no); return STAY; }
 static void ti_row(void *me, int k, Row *r) { static const char *const M[4] = {"つづきから", "はじめから", "設定", "記録を消す"}; (void)me; r->text = M[k]; r->off = (k == 0 || k == 3) && !any(); }
 static void ti_draw(Scene *s) {
-    static const char *const H[4] = {"", "どの記録で続けますか", "どこに記録しますか", "どの記録を消しますか"}; int k; (void)s; d_picpal(P_title); d_pic(P_title);
-    if (!Ti.mode) { d_win(246, 286, 148, 88); list(256, 295, 128, 5, 4, ti_row, 0, &Ti.c, 1); d_texto(8, 380, "Zキー:もどる  Xキー:決定", 4); if (!user_in) d_texto(392, 380, "ユーザディスクが入っていません", 8); return; }
-    d_win(150, 268, 340, 124); d_title(166, 260, H[Ti.mode]); for (k = 0; k < 3; k++) { int y = 284 + k * 34, me = Ti.c.i == k; const Head *h = &heads[k]; if (me) d_rect(162, y, 316, 32, 6); if (!h->on) { d_text(174, y + 8, fm("%d  ── 空き ──", k + 1), me ? 4 : 2); continue; } d_text(174, y, fm("%d %s", k + 1, h->name), 4); d_textr(470, y, fm("Lv%ld %s級", h->lv, RANK[h->rank]), 8); d_text12(190, y + 18, fm("%ld日目  冒険%ld回  %ldG%s", h->day, h->dives, h->gold, h->hard ? "  いちどきり" : ""), 4); } }
+    static const char *const H[4] = {"", "どの記録で続けますか", "どこに記録しますか", "どの記録を消しますか"}; int k; (void)s; d_picpal(P_title); d_pic(P_title); d_texto(132, 380, "SlimeDungeon (c) 2026-2027 WildTree with Claude", 4);
+    if (!Ti.mode) { d_win(246, 240, 148, 88); list(256, 249, 128, 5, 4, ti_row, 0, &Ti.c, 1); d_texto(224, 354, "Zキー:もどる  Xキー:決定", 4); if (!user_in) d_texto(200, 332, "ユーザディスクが入っていません", 8); return; }
+    d_win(150, 252, 340, 124); d_title(166, 244, H[Ti.mode]); for (k = 0; k < 3; k++) { int y = 268 + k * 34, me = Ti.c.i == k; const Head *h = &heads[k]; if (me) d_rect(162, y, 316, 32, 6); if (!h->on) { d_text(174, y + 8, fm("%d  ── 空き ──", k + 1), me ? 4 : 2); continue; } d_text(174, y, fm("%d %s", k + 1, h->name), 4); d_textr(470, y, fm("Lv%ld %s級", h->lv, RANK[h->rank]), 8); d_text12(190, y + 18, fm("%ld日目  冒険%ld回  %ldG%s", h->day, h->dives, h->gold, h->hard ? "  いちどきり" : ""), 4); } }
 Scene *title_new(void) { mset(&Ti, 0, sizeof Ti); Ti.s.tick = ti_tick; Ti.s.draw = ti_draw; return &Ti.s; }
 
 /* ---- 冒険者登録 */

@@ -2,6 +2,7 @@
 use super::*; use crate::{data::*, quest};
 pub struct Title { c: Cur, mode: u8, seen: bool } // 0:題名 1:つづき 2:はじめから 3:消す
 impl Title { pub fn new() -> Self { Title { c: Cur::default(), mode: 0, seen: false } } }
+const COPYRIGHT: &str = "SlimeDungeon (c) 2026-2027 WildTree with Claude";
 const TM: [&str; 5] = ["つづきから", "はじめから", "設定", "記録を消す", "おわる"];
 impl Scene for Title {
     fn tick(&mut self, g: &mut G, i: &Input) -> Go {
@@ -19,9 +20,9 @@ impl Scene for Title {
             _ => {} } Go::Stay
     }
     fn draw(&self, g: &G, f: &mut Frame) {
-        f.pic("title", 0, 0, true); 
-        if self.mode == 0 { let n = if g.web { 4 } else { 5 }; let v: Vec<Row> = TM[..n].iter().enumerate().map(|(k, s)| Row::new(*s).off(matches!(k, 0 | 3) && !g.saves.iter().any(|s| s.is_some()))).collect(); f.win(246, 286, 148, 16 + 18 * n as i32); list(f, g, 256, 295, 128, 5, &v, &self.c, true); f.text_o(8, 380, "Zキー:もどる  Xキー:決定", 4); }
-        else { f.win(150, 268, 340, 124); f.title(166, 260, ["", "どの記録で続けますか", "どこに記録しますか", "どの記録を消しますか"][self.mode as usize]); for k in 0..3 { let y = 284 + k * 34; if self.c.i == k as usize { f.rect(162, y, 316, 32, 6); } match &g.saves[k as usize] { None => { f.text(174, y + 8, &format!("{}  ── 空き ──", k + 1), if self.c.i == k as usize { 4 } else { 2 }); } Some(p) => { f.text(174, y, &format!("{} {}", k + 1, p.name), 4); f.text_r(470, y, &format!("Lv{} {}級", p.lv, RANK[p.rank]), 8); f.text12(190, y + 18, &format!("{}日目  冒険{}回  {}G{}", p.day, p.dives, p.gold, if p.hard { "  いちどきり" } else { "" }), 4); } } } }
+        f.pic("title", 0, 0, true); f.text_o(132, 380, COPYRIGHT, 4);
+        if self.mode == 0 { let n = if g.web { 4 } else { 5 }; let v: Vec<Row> = TM[..n].iter().enumerate().map(|(k, s)| Row::new(*s).off(matches!(k, 0 | 3) && !g.saves.iter().any(|s| s.is_some()))).collect(); f.win(246, 240, 148, 16 + 18 * n as i32); list(f, g, 256, 249, 128, 5, &v, &self.c, true); f.text_o(224, 354, "Zキー:もどる  Xキー:決定", 4); }
+        else { f.win(150, 252, 340, 124); f.title(166, 244, ["", "どの記録で続けますか", "どこに記録しますか", "どの記録を消しますか"][self.mode as usize]); for k in 0..3 { let y = 268 + k * 34; if self.c.i == k as usize { f.rect(162, y, 316, 32, 6); } match &g.saves[k as usize] { None => { f.text(174, y + 8, &format!("{}  ── 空き ──", k + 1), if self.c.i == k as usize { 4 } else { 2 }); } Some(p) => { f.text(174, y, &format!("{} {}", k + 1, p.name), 4); f.text_r(470, y, &format!("Lv{} {}級", p.lv, RANK[p.rank]), 8); f.text12(190, y + 18, &format!("{}日目  冒険{}回  {}G{}", p.day, p.dives, p.gold, if p.hard { "  いちどきり" } else { "" }), 4); } } } }
     }
 }
 const KANA: [&str; 3] = ["あいうえおはひふへほかきくけこまみむめもさしすせそや ゆ よたちつてとらりるれろなにぬねのわをん！？がぎぐげごばびぶべぼざじずぜぞぱぴぷぺぽだぢづでどっゃゅょーぁぃぅぇぉ・☆♪★ ", "アイウエオハヒフヘホカキクケコマミムメモサシスセソヤ ユ ヨタチツテトラリルレロナニヌネノワヲン！？ガギグゲゴバビブベボザジズゼゾパピプペポダヂヅデドッャュョーァィゥェォ・☆♪★ヴ", "ABCDEabcdeFGHIJfghijKLMNOklmnoPQRSTpqrstUVWXYuvwxyZ0123z456789   -.'                                 "];

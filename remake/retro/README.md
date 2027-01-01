@@ -51,6 +51,8 @@ WSL か Linux で。Open Watcom v2 と、m68k 用の gcc が要ります。場�
 OW=~/retro-tools/ow M68K=~/retro-tools/m68k sh release.sh      # ../dist/retro に6枚
 ```
 
+プログラムディスクには、ライセンス文を `LICENSE.TXT`(シフトJIS)として入れます。98版は Open Watcom の実行時ライブラリの一部を含み、その部分だけは MIT ではなく Sybase Open Watcom Public License です(ソース: <https://github.com/open-watcom/open-watcom-v2>)。
+
 ユーザディスクは、すでにあれば上書きしません。空に戻したいときは、消してから実行します。
 
 m68k-linux-gnu-gcc をふつうに入れてあるなら `M68K=` と空にします。

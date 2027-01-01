@@ -51,6 +51,7 @@ for n in 16 24 32 48 64 128 192 256 512; do
 done
 mkdir -p "$pkg/usr/share/doc/slimedungeon" "$pkg/DEBIAN"
 tr -d '\r' < README.md > "$pkg/usr/share/doc/slimedungeon/README.md"
+tr -d '\r' < packaging/licenses/linux.txt > "$pkg/usr/share/doc/slimedungeon/copyright"
 
 # リンクしているライブラリ(libc、libasound、libudev)と必要な版は、できた実行ファイルから調べる
 mkdir -p "$work/src/debian"

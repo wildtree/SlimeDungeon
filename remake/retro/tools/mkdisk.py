@@ -1,5 +1,5 @@
 """ディスクイメージを作る(2HD 1.2MB: 1024バイトx8x2x77、FAT12)。.hdm も .xdf も中身は同じ並び。
-使い方: mkdisk.py prog 先 起動.bin 本体.bin art.bin [be]
+使い方: mkdisk.py prog 先 起動.bin 本体.bin art.bin [be] [ライセンス文.txt]
         mkdisk.py user 先 [記録.sav ...]           Rust 版の記録を1番から順に入れることもできる
         mkdisk.py scn 先 シナリオ.slsc ...
         mkdisk.py save 先.sav ユーザ.hdm 番号       ユーザディスクから Rust 版の記録を取り出す"""
@@ -47,8 +47,8 @@ def scn(files):
 if __name__ == '__main__':
     k, o, a = sys.argv[1], sys.argv[2], sys.argv[3:]; R = lambda p: open(p, 'rb').read()
     if k == 'prog':
-        d, c = fat12([('SLIME.SYS', R(a[1])), ('ART.BIN', R(a[2]))], R(a[0])); d = bytearray(d); d[11:11 + len(BPB)] = BPB; t = d[:1024].find(b'SLJB'); cnt = -(-len(R(a[1])) // SEC)
-        if t >= 0: d[t + 4:t + 10] = struct.pack('<HHH' if a[3:] != ['be'] else '>HHH', 11, cnt, 11 + cnt)       # 起動の手つづきに、読む場所を教える
+        d, c = fat12([('SLIME.SYS', R(a[1])), ('ART.BIN', R(a[2]))] + [('LICENSE.TXT', open(p, encoding='utf-8').read().replace('\n', '\r\n').encode('cp932', 'replace')) for p in a[3:] if p != 'be'], R(a[0])); d = bytearray(d); d[11:11 + len(BPB)] = BPB; t = d[:1024].find(b'SLJB'); cnt = -(-len(R(a[1])) // SEC)
+        if t >= 0: d[t + 4:t + 10] = struct.pack('<HHH' if 'be' not in a[3:] else '>HHH', 11, cnt, 11 + cnt)       # 起動の手つづきに、読む場所を教える
         print(f'{o}: 空き {(N - 9 - c)}KB')
     elif k == 'user': d = user([R(x) for x in a])
     elif k == 'scn': d = scn(a)
